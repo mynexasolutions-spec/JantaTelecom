@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/admin-access";
 import { getOrderByOrderId, insertWhatsAppLog, listWhatsAppLogs } from "@/lib/db";
 import { dispatchSlipReadyWhatsApp } from "@/lib/whatsapp";
 
@@ -17,6 +18,7 @@ export async function POST(
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
+  if (!canAccessBranch(admin, order.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
   const origin = new URL(req.url).origin;
   const dispatch = await dispatchSlipReadyWhatsApp(order, origin);

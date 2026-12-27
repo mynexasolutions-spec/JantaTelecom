@@ -55,3 +55,26 @@ test("only captured payments for the recorded Razorpay order are reconciled", as
     assert.equal(invalid.calls.length, 0);
   }
 });
+
+
+test("guest payment tokens are scoped to their application", () => {
+  const source = fs.readFileSync("src/lib/auth.ts", "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
+  const testModule = { exports: {} };
+  const sandbox = {
+    exports: testModule.exports, module: testModule, Buffer,
+    process: { env: { SESSION_SECRET: "test-secret" } },
+    require: (name) => {
+      if (name === "server-only") return {};
+      if (name === "node:crypto") return crypto;
+      if (name === "next/headers") return {};
+      throw new Error(`Unexpected import: ${name}`);
+    },
+  };
+  vm.runInNewContext(compiled, sandbox);
+  const token = testModule.exports.createPaymentToken("APP-1");
+  assert.equal(testModule.exports.verifyPaymentToken(token, "APP-1"), true);
+  assert.equal(testModule.exports.verifyPaymentToken(token, "APP-2"), false);
+  assert.equal(testModule.exports.verifyPaymentToken(token + "x", "APP-1"), false);
+  assert.equal(testModule.exports.verifyOrderDocToken(token, "APP-1"), false);
+});

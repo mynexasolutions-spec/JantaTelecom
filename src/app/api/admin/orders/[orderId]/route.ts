@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ORDER_STATUS_META, PROVIDER_INFO } from "@/lib/constants";
 import { getAdminSession } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/admin-access";
 import {
   addOrderEvent,
   getOrderByOrderId,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/db";
 import type { OrderStatus, ProviderName } from "@/lib/types";
 import { dispatchSlipReadyWhatsApp } from "@/lib/whatsapp";
+import { mirrorApplicationStatus } from "@/lib/supabase/mirror";
 
 export async function GET(
   _req: Request,
@@ -29,6 +31,7 @@ export async function GET(
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
+  if (!canAccessBranch(admin, order.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
   return NextResponse.json({
     order,
@@ -53,6 +56,7 @@ export async function PATCH(
   if (!existing) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
+  if (!canAccessBranch(admin, existing.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
   const body = (await req.json()) as {
     status?: OrderStatus;
@@ -64,6 +68,12 @@ export async function PATCH(
     assignedStaffId?: number | null;
     refundStatus?: "NONE" | "REQUESTED" | "REFUNDED";
   };
+
+  if (body.branchId && !canAccessBranch(admin, body.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+
+  if (existing.paymentStatus !== "PAID" && body.status && body.status !== "PENDING_PAYMENT") {
+    return NextResponse.json({ error: "Payment must be confirmed before processing the application." }, { status: 409 });
+  }
 
   if (body.status && !ORDER_STATUS_META[body.status]) {
     return NextResponse.json({ error: "Invalid status value." }, { status: 400 });
@@ -92,6 +102,8 @@ export async function PATCH(
   if (!updated) {
     return NextResponse.json({ error: "Failed to update order." }, { status: 500 });
   }
+
+  await mirrorApplicationStatus({ orderId: updated.orderId, status: updated.status, adminNotes: updated.adminNotes, actor: admin.name || admin.email });
 
   const statusChanged = body.status && body.status !== existing.status;
   const providerChanged =

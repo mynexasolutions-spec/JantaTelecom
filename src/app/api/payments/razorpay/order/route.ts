@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { getCustomerSession } from "@/lib/auth";
+import { getCustomerSession, verifyPaymentToken } from "@/lib/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/config";
 import { confirmCapturedPayment, ownedOrder, paymentConfig, RazorpayHttpError, razorpayRequest } from "@/lib/razorpay";
 
 export async function POST(req: Request) {
   try {
     const session = await getCustomerSession();
-    if (!session) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
-    const body = await req.json() as { orderId?: string };
-    const order = ownedOrder(String(body.orderId || ""), session.customerId);
+    const body = await req.json() as { orderId?: string; paymentToken?: string };
+    const orderId = String(body.orderId || "");
+    const order = ownedOrder(orderId, session?.customerId, verifyPaymentToken(body.paymentToken, orderId));
     if (order.paymentStatus === "PAID") return NextResponse.json({ error: "This application is already paid." }, { status: 409 });
     const amount = Math.round(order.feeAmount * 100);
     if (!Number.isSafeInteger(amount) || amount < 100 || Math.abs(amount - order.feeAmount * 100) > 0.000001) return NextResponse.json({ error: "This service does not have a valid payable price. Contact support." }, { status: 400 });

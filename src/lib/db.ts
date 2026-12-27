@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { hashPassword, verifyPassword } from "./auth";
@@ -402,14 +403,14 @@ export function createOrGetCustomer(params: {
   };
 }
 
+export function createGuestCustomer(fullName: string): CustomerUser {
+  const id = crypto.randomUUID();
+  return createOrGetCustomer({ fullName, mobile: `guest-${id}`, email: `guest-${id}@invalid.local`, password: crypto.randomBytes(32).toString("hex") });
+}
+
 export function generateNextOrderId(): string {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT MAX(id) as maxId FROM pan_orders")
-    .get() as { maxId: number | null };
-  const nextSeq = (row?.maxId || 0) + 101;
   const year = new Date().getFullYear();
-  return `JT-PAN-${year}-${String(nextSeq).padStart(6, "0")}`;
+  return `JT-PAN-${year}-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
 }
 
 export function createPanOrder(input: {
@@ -1114,14 +1115,9 @@ function mapServiceOrderRow(row: Record<string, unknown>): ServiceOrder {
 }
 
 export function generateNextServiceOrderId(moduleSlug: string): string {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT MAX(id) as maxId FROM service_orders")
-    .get() as { maxId: number | null };
-  const nextSeq = (row?.maxId || 0) + 201;
   const year = new Date().getFullYear();
   const prefix = moduleSlug.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, "S");
-  return `JT-${prefix}-${year}-${String(nextSeq).padStart(6, "0")}`;
+  return `JT-${prefix}-${year}-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
 }
 
 export function createServiceOrder(input: {

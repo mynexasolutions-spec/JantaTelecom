@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getRequiredAdmin } from "@/lib/admin-access";
+import { canAccessBranch, getRequiredAdmin } from "@/lib/admin-access";
 import {
   addOrderEvent,
   getOrderByOrderId,
@@ -64,12 +64,12 @@ export async function GET(req: Request) {
   const panOrders = listAllOrders({ query }).filter((order) => {
     const matchesStatus = status === "ALL" || order.status === status || (status === "COMPLETED" && order.status === "SLIP_READY");
     const matchesBranch = effectiveBranch === "ALL" || (order.branchId || "WADALA_WEST") === effectiveBranch;
-    return matchesStatus && matchesBranch;
+    return matchesStatus && matchesBranch && canAccessBranch(admin, order.branchId);
   });
   const serviceOrders = listAllServiceOrders({ query }).filter((order) => {
     const matchesStatus = status === "ALL" || order.status === status;
     const matchesBranch = effectiveBranch === "ALL" || order.branchId === effectiveBranch;
-    return matchesStatus && matchesBranch;
+    return matchesStatus && matchesBranch && canAccessBranch(admin, order.branchId);
   });
 
   return NextResponse.json({
@@ -118,6 +118,8 @@ export async function PATCH(req: Request) {
     }
     const existing = getOrderByOrderId(orderId);
     if (!existing) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+    if (!canAccessBranch(admin, existing.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+    if (existing.paymentStatus !== "PAID") return NextResponse.json({ error: "Payment must be confirmed before processing the application." }, { status: 409 });
     const updated = updateOrderAdminFields(orderId, {
       status: body.status as OrderStatus,
       adminNotes: body.adminNotes?.trim() || null,
@@ -139,6 +141,8 @@ export async function PATCH(req: Request) {
   }
   const existing = getServiceOrderByOrderId(orderId);
   if (!existing) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  if (!canAccessBranch(admin, existing.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  if (existing.paymentStatus !== "PAID") return NextResponse.json({ error: "Payment must be confirmed before processing the application." }, { status: 409 });
   const updated = updateServiceOrderAdmin(orderId, {
     status: body.status as ServiceOrderStatus,
     adminNotes: body.adminNotes?.trim() || null,
@@ -174,4 +178,3 @@ export async function PATCH(req: Request) {
     events: getOrderEvents(orderId),
   });
 }
-

@@ -65,6 +65,7 @@ export function GenericServiceWizard({
   const [error, setError] = useState<string | null>(null);
   const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null);
   const [paid, setPaid] = useState(false);
+  const [paymentToken, setPaymentToken] = useState<string | undefined>();
 
   const selectedSub =
     subServices.find((s) => s.subServiceKey === selectedSubKey) || subServices[0];
@@ -186,10 +187,12 @@ export function GenericServiceWizard({
       const data = (await res.json()) as {
         order?: ServiceOrder;
         error?: string;
+        paymentToken?: string;
       };
       if (!res.ok || !data.order) {
         throw new Error(data.error || "Failed to submit application.");
       }
+      setPaymentToken(data.paymentToken);
       setSubmittedOrderId(data.order.orderId);
       setSubmitting(false);
     } catch (err) {
@@ -209,8 +212,8 @@ export function GenericServiceWizard({
         <div className="mx-auto mt-5 max-w-sm rounded-2xl bg-emerald-50 px-4 py-3 font-mono text-lg font-black text-[#084c27]">
           {submittedOrderId}
         </div>
-        <div className="mt-6">{paid ? <p className="font-bold text-emerald-700">Payment confirmed.</p> : <RazorpayButton orderId={submittedOrderId} onPaid={() => setPaid(true)} />}</div>
-        <a href="/customer" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-[#0b6e3b] px-6 text-sm font-bold text-white hover:bg-[#08522a]">
+        <div className="mt-6">{paid ? <p className="font-bold text-emerald-700">Payment confirmed.</p> : <RazorpayButton orderId={submittedOrderId} paymentToken={paymentToken} onPaid={() => setPaid(true)} />}</div>
+        <a href="/track" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-[#0b6e3b] px-6 text-sm font-bold text-white hover:bg-[#08522a]">
           Track application
         </a>
       </div>
@@ -219,7 +222,6 @@ export function GenericServiceWizard({
 
   return (
     <div className="w-full space-y-6" dir={lang === "ur" ? "rtl" : "ltr"}>
-      <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Please <a className="font-bold underline" href="/customer">sign in or create an account</a> before completing this form.</p>
       {/* Language Switcher + Progress Steps */}
       <div className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

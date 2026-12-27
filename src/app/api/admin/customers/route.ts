@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
-import { getRequiredAdmin, isOwner } from "@/lib/admin-access";
-import { listCustomers, resetLegacyCustomerPassword } from "@/lib/db";
+import { canAccessBranch, getRequiredAdmin, isOwner } from "@/lib/admin-access";
+import { listAllOrders, listAllServiceOrders, listCustomers, resetLegacyCustomerPassword } from "@/lib/db";
 
 export async function GET(req: Request) {
   const admin = await getRequiredAdmin();
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const query = new URL(req.url).searchParams.get("query") || "";
-  return NextResponse.json({ customers: listCustomers(query) });
+  const customers = listCustomers(query);
+  if (isOwner(admin) || admin.branchId === "ALL") return NextResponse.json({ customers });
+  const orderCustomerIds = new Set([...listAllOrders({}), ...listAllServiceOrders({})].filter((order) => canAccessBranch(admin, order.branchId)).map((order) => order.customerId));
+  return NextResponse.json({ customers: customers.filter((customer) => orderCustomerIds.has(customer.id)) });
 }
 
 export async function PATCH(req: Request) {

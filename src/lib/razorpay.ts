@@ -34,9 +34,9 @@ export async function razorpayRequest(path: string, init: RequestInit): Promise<
   return await response.json() as Record<string, unknown>;
 }
 
-export function ownedOrder(orderId: string, customerId: number) {
+export function ownedOrder(orderId: string, customerId: number | undefined, guestAuthorized = false) {
   const order = getOrderByOrderId(orderId) || getServiceOrderByOrderId(orderId);
-  if (!order || order.customerId !== customerId) throw new Error("Application not found.");
+  if (!order || (!guestAuthorized && order.customerId !== customerId)) throw new Error("Application not found.");
   return order;
 }
 

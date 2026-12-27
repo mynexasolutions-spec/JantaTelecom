@@ -23,6 +23,24 @@ export const ALLOWED_DOC_MIMES = new Set([
 export const MAX_DOC_BYTES = 5 * 1024 * 1024; // 5MB
 export const MAX_SLIP_BYTES = 10 * 1024 * 1024; // 10MB
 
+export class DocumentValidationError extends Error {}
+
+async function validatedDocumentBytes(file: File, pdfOnly: boolean): Promise<Buffer> {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const type = bytes.subarray(0, 5).toString("ascii") === "%PDF-" ? "application/pdf"
+    : bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? "image/jpeg"
+    : bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "image/png"
+    : bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP" ? "image/webp"
+    : null;
+  const declaredType = file.type === "image/jpg" ? "image/jpeg" : file.type;
+  const extension = path.extname(file.name).toLowerCase();
+  const extensions: Record<string, string[]> = { "application/pdf": [".pdf"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/webp": [".webp"] };
+  if (!type || (!declaredType && !extension) || (pdfOnly && type !== "application/pdf") || (declaredType && declaredType !== type) || (extension && !extensions[type].includes(extension))) {
+    throw new DocumentValidationError("File contents must match a supported PDF, JPEG, PNG, or WebP file and its extension.");
+  }
+  return bytes;
+}
+
 function sanitizeExtension(filename: string, mime: string): string {
   const extFromName = path.extname(filename).toLowerCase().replace(/[^a-z0-9.]/g, "");
   if (extFromName && [".jpg", ".jpeg", ".png", ".webp", ".pdf"].includes(extFromName)) {
@@ -44,20 +62,21 @@ export async function saveUploadedFile(params: {
   const maxBytes = isSlip ? MAX_SLIP_BYTES : MAX_DOC_BYTES;
 
   if (params.file.size <= 0) {
-    throw new Error(`Uploaded file for ${params.kind} is empty.`);
+    throw new DocumentValidationError(`Uploaded file for ${params.kind} is empty.`);
   }
   if (params.file.size > maxBytes) {
-    throw new Error(
+    throw new DocumentValidationError(
       `File for ${params.kind} exceeds maximum size of ${Math.round(maxBytes / (1024 * 1024))}MB.`
     );
   }
   if (isSlip && params.file.type !== "application/pdf" && !params.file.name.toLowerCase().endsWith(".pdf")) {
-    throw new Error("Acknowledgement slip must be a PDF file.");
+    throw new DocumentValidationError("Acknowledgement slip must be a PDF file.");
   }
   if (!isSlip && params.file.type && !ALLOWED_DOC_MIMES.has(params.file.type)) {
-    throw new Error(`Unsupported file type (${params.file.type}) for ${params.kind}. Use JPG, PNG, WebP, or PDF.`);
+    throw new DocumentValidationError(`Unsupported file type (${params.file.type}) for ${params.kind}. Use JPG, PNG, WebP, or PDF.`);
   }
 
+  const bytes = await validatedDocumentBytes(params.file, isSlip);
   const baseDir = isSlip ? SLIPS_ROOT : UPLOADS_ROOT;
   const orderDir = path.join(baseDir, params.orderId.replace(/[^a-zA-Z0-9_-]/g, ""));
   fs.mkdirSync(orderDir, { recursive: true });
@@ -66,8 +85,7 @@ export async function saveUploadedFile(params: {
   const uniqueName = `${params.kind}-${crypto.randomBytes(6).toString("hex")}${ext}`;
   const fullPath = path.join(orderDir, uniqueName);
 
-  const arrayBuffer = await params.file.arrayBuffer();
-  fs.writeFileSync(fullPath, Buffer.from(arrayBuffer));
+  fs.writeFileSync(fullPath, bytes);
 
   const relativePath = path.relative(STORAGE_ROOT, fullPath).replace(/\\/g, "/");
   return {
@@ -87,20 +105,21 @@ export async function saveGenericOrderFile(params: {
   const maxBytes = isPdf ? MAX_SLIP_BYTES : MAX_DOC_BYTES;
 
   if (params.file.size <= 0) {
-    throw new Error(`Uploaded file for ${params.fieldKey} is empty.`);
+    throw new DocumentValidationError(`Uploaded file for ${params.fieldKey} is empty.`);
   }
   if (params.file.size > maxBytes) {
-    throw new Error(
+    throw new DocumentValidationError(
       `File for ${params.fieldKey} exceeds maximum size of ${Math.round(maxBytes / (1024 * 1024))}MB.`
     );
   }
   if (isPdf && params.file.type !== "application/pdf" && !params.file.name.toLowerCase().endsWith(".pdf")) {
-    throw new Error("Final certificate / document must be a PDF file.");
+    throw new DocumentValidationError("Final certificate / document must be a PDF file.");
   }
   if (!isPdf && params.file.type && !ALLOWED_DOC_MIMES.has(params.file.type)) {
-    throw new Error(`Unsupported file type (${params.file.type}) for ${params.fieldKey}.`);
+    throw new DocumentValidationError(`Unsupported file type (${params.file.type}) for ${params.fieldKey}.`);
   }
 
+  const bytes = await validatedDocumentBytes(params.file, isPdf);
   const baseDir = isPdf ? SLIPS_ROOT : UPLOADS_ROOT;
   const orderDir = path.join(baseDir, params.orderId.replace(/[^a-zA-Z0-9_-]/g, ""));
   fs.mkdirSync(orderDir, { recursive: true });
@@ -110,8 +129,7 @@ export async function saveGenericOrderFile(params: {
   const uniqueName = `${safeField}-${crypto.randomBytes(5).toString("hex")}${ext}`;
   const fullPath = path.join(orderDir, uniqueName);
 
-  const arrayBuffer = await params.file.arrayBuffer();
-  fs.writeFileSync(fullPath, Buffer.from(arrayBuffer));
+  fs.writeFileSync(fullPath, bytes);
 
   const relativePath = path.relative(STORAGE_ROOT, fullPath).replace(/\\/g, "/");
   return {

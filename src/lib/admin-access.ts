@@ -12,3 +12,7 @@ export function isOwner(admin: AdminSessionPayload): boolean {
   return admin.role === "OWNER" || admin.role === "admin";
 }
 
+
+export function canAccessBranch(admin: AdminSessionPayload | null, branchId: string | null | undefined): boolean {
+  return Boolean(admin && (isOwner(admin) || admin.branchId === "ALL" || (admin.branchId && admin.branchId === (branchId || "WADALA_WEST"))));
+}

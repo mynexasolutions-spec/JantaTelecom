@@ -1,3 +1,4 @@
+import { canAccessBranch } from "@/lib/admin-access";
 import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { getAdminSession, getCustomerSession } from "@/lib/auth";
@@ -21,7 +22,7 @@ export async function GET(
   const admin = await getAdminSession();
   const customer = await getCustomerSession();
   const isAuthorized =
-    Boolean(admin) ||
+    canAccessBranch(admin, order.branchId) ||
     mobileMatch ||
     (Boolean(customer) && customer!.customerId === order.customerId);
 

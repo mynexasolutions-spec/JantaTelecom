@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/admin-access";
 import {
   addOrderEvent,
   getOrderByOrderId,
@@ -8,9 +9,10 @@ import {
   listWhatsAppLogs,
   updateOrderAdminFields,
 } from "@/lib/db";
-import { saveUploadedFile } from "@/lib/storage";
+import { DocumentValidationError, saveUploadedFile } from "@/lib/storage";
 import type { ProviderName } from "@/lib/types";
 import { dispatchSlipReadyWhatsApp } from "@/lib/whatsapp";
+import { mirrorApplicationStatus } from "@/lib/supabase/mirror";
 
 export async function POST(
   req: Request,
@@ -25,6 +27,14 @@ export async function POST(
   const existing = getOrderByOrderId(orderId);
   if (!existing) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
+  }
+  if (!canAccessBranch(admin, existing.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+
+  if (existing.paymentStatus !== "PAID") {
+    return NextResponse.json({ error: "Payment must be confirmed before issuing a document." }, { status: 409 });
+  }
+  if (existing.status === "REJECTED_ACTION_REQUIRED") {
+    return NextResponse.json({ error: "Reopen the rejected application before issuing a document." }, { status: 409 });
   }
 
   try {
@@ -71,6 +81,8 @@ export async function POST(
       return NextResponse.json({ error: "Failed to save slip." }, { status: 500 });
     }
 
+    await mirrorApplicationStatus({ orderId: updated.orderId, status: updated.status, adminNotes: updated.adminNotes, actor: admin.name || admin.email });
+
     addOrderEvent({
       orderId: updated.orderId,
       status: "SLIP_READY",
@@ -79,7 +91,7 @@ export async function POST(
         updated.acknowledgementNumber
           ? ` with Ack No. ${updated.acknowledgementNumber}`
           : ""
-      }. Customer notified via WhatsApp.`,
+      }.`,
       actor: "Admin",
     });
 
@@ -100,7 +112,7 @@ export async function POST(
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to upload slip." },
-      { status: 500 }
+      { status: err instanceof DocumentValidationError ? 400 : 500 }
     );
   }
 }

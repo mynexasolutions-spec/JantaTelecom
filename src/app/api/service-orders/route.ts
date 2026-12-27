@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   createOrderDocToken,
+  createPaymentToken,
   getCustomerSession,
 } from "@/lib/auth";
 import {
+  createGuestCustomer,
   createServiceOrder,
   generateNextServiceOrderId,
   getOrderEvents,
@@ -12,7 +14,7 @@ import {
 } from "@/lib/db";
 import { getPublicCmsService } from "@/lib/cms-catalog";
 import { isImageKitConfigured, uploadToImageKit } from "@/lib/imagekit";
-import { saveGenericOrderFile } from "@/lib/storage";
+import { DocumentValidationError, saveGenericOrderFile } from "@/lib/storage";
 import { mirrorApplication, type MirroredDocument } from "@/lib/supabase/mirror";
 import type { ServiceOrderAttachment } from "@/lib/types";
 
@@ -35,9 +37,6 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const authenticatedCustomer = await getCustomerSession();
-    if (!authenticatedCustomer) {
-      return NextResponse.json({ error: "Please sign in or create an account before applying." }, { status: 401 });
-    }
 
     const formData = await req.formData();
     const moduleSlug = String(formData.get("moduleSlug") || "").trim();
@@ -133,10 +132,11 @@ export async function POST(req: Request) {
     }
 
     const session = authenticatedCustomer;
+    const guest = session ? null : createGuestCustomer(applicantName);
     const customer = {
-      id: session.customerId,
-      fullName: session.fullName,
-      mobile: session.mobile,
+      id: session?.customerId ?? guest!.id,
+      fullName: session?.fullName ?? applicantName,
+      mobile: session?.mobile ?? mobile,
       email,
     };
 
@@ -184,11 +184,11 @@ export async function POST(req: Request) {
     });
 
     const docToken = createOrderDocToken(order.orderId);
-    return NextResponse.json({ order, docToken }, { status: 201 });
+    return NextResponse.json({ order, docToken, paymentToken: session ? undefined : createPaymentToken(order.orderId) }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to submit order." },
-      { status: 500 }
+      { status: err instanceof DocumentValidationError ? 400 : 500 }
     );
   }
 }

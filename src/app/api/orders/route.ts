@@ -3,16 +3,18 @@ import { PAN_SERVICES } from "@/lib/constants";
 import { getPublicCmsService } from "@/lib/cms-catalog";
 import {
   createOrderDocToken,
+  createPaymentToken,
   getCustomerSession,
 } from "@/lib/auth";
 import {
+  createGuestCustomer,
   createPanOrder,
   generateNextOrderId,
   getOrderEvents,
   listOrdersByCustomerId,
   listWhatsAppLogs,
 } from "@/lib/db";
-import { saveUploadedFile } from "@/lib/storage";
+import { DocumentValidationError, saveUploadedFile } from "@/lib/storage";
 import { isImageKitConfigured, uploadToImageKit } from "@/lib/imagekit";
 import { mirrorApplication, type MirroredDocument } from "@/lib/supabase/mirror";
 import type {
@@ -41,9 +43,6 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const authenticatedCustomer = await getCustomerSession();
-    if (!authenticatedCustomer) {
-      return NextResponse.json({ error: "Please sign in or create an account before applying." }, { status: 401 });
-    }
 
     const formData = await req.formData();
 
@@ -221,10 +220,11 @@ export async function POST(req: Request) {
     }
 
     const session = authenticatedCustomer;
+    const guest = session ? null : createGuestCustomer(fullName);
     const customer = {
-      id: session.customerId,
-      fullName: session.fullName,
-      mobile: session.mobile,
+      id: session?.customerId ?? guest!.id,
+      fullName: session?.fullName ?? fullName,
+      mobile: session?.mobile ?? mobile,
       email,
     };
 
@@ -300,11 +300,11 @@ export async function POST(req: Request) {
     });
 
     const docToken = createOrderDocToken(order.orderId);
-    return NextResponse.json({ order, docToken }, { status: 201 });
+    return NextResponse.json({ order, docToken, paymentToken: session ? undefined : createPaymentToken(order.orderId) }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to submit PAN application." },
-      { status: 500 }
+      { status: err instanceof DocumentValidationError ? 400 : 500 }
     );
   }
 }

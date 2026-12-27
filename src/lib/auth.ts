@@ -173,3 +173,12 @@ export function verifyOrderDocToken(token: string | null, orderId: string): bool
     parsed && parsed.scope === "order-doc" && parsed.orderId === orderId
   );
 }
+
+export function createPaymentToken(orderId: string): string {
+  return signToken({ orderId, scope: "payment", exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+}
+
+export function verifyPaymentToken(token: string | undefined, orderId: string): boolean {
+  const parsed = verifyToken<{ orderId?: string; scope?: string; exp: number }>(token);
+  return Boolean(parsed && parsed.scope === "payment" && parsed.orderId === orderId);
+}

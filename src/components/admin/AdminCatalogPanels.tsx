@@ -235,6 +235,7 @@ export function ServicesPanel({
   query,
   onQueryChange,
   onSave,
+  onSaveSubservice,
   onDelete,
 }: {
   services: ServiceRecord[];
@@ -242,10 +243,13 @@ export function ServicesPanel({
   query: string;
   onQueryChange: (value: string) => void;
   onSave: (form: ServiceForm, id?: string) => Promise<void>;
+  onSaveSubservice: (form: SubserviceForm, id?: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
   const [editor, setEditor] = useState<{ id?: string; form: ServiceForm } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [firstPrice, setFirstPrice] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -345,7 +349,8 @@ export function ServicesPanel({
                   const active = serviceIsActive(service);
                   const featured = serviceIsFeatured(service);
                   const options = service.service_options || [];
-                  const price = service.price ?? options.find((option) => option.is_active)?.price ?? 0;
+                  const activePrices = options.filter((option) => option.is_active).map((option) => Number(option.price));
+                  const price = activePrices.length ? Math.min(...activePrices) : 0;
                   return (
                     <tr key={id} id={"service-" + id} data-focus-key={"service-" + id} className="border-t border-[var(--admin-line)] hover:bg-slate-50/60">
                       <td className={TD_CLASS}>
@@ -363,7 +368,7 @@ export function ServicesPanel({
                       </td>
                       <td className={TD_CLASS}>
                         <div className="flex items-center justify-end gap-1">
-                          <IconButton label={"Edit " + serviceName(service)} disabled={!owner || busyId === id} onClick={() => { setError(null); setEditor({ id, form: serviceToForm(service) }); }}>
+                          <IconButton label={"Edit " + serviceName(service)} disabled={!owner || busyId === id} onClick={() => { setError(null); setPrices({}); setFirstPrice(""); setEditor({ id, form: serviceToForm(service) }); }}>
                             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                           </IconButton>
                           <IconButton label={"Delete " + serviceName(service)} tone="danger" disabled={!owner || busyId === id} onClick={() => void removeService(service)}>
@@ -425,6 +430,65 @@ export function ServicesPanel({
                 <TextArea value={editor.form.description} rows={4} maxLength={2000} onChange={(event) => setEditor({ ...editor, form: { ...editor.form, description: event.target.value } })} />
               </Field>
             </div>
+            {editor.id ? (
+              <div className="space-y-3 rounded-lg border border-[var(--admin-line)] p-4">
+                <h3 className="font-semibold">Service option amounts</h3>
+                <p className="text-sm text-slate-600">Each option has its own checkout amount. Save each amount separately.</p>
+                {(services.find((service) => String(service.id) === editor.id)?.service_options || []).map((option) => {
+                  const optionId = String(option.id);
+                  return <div key={optionId} className="flex flex-wrap items-end gap-3">
+                    <Field label={`${option.name} (INR)`}>
+                      <TextInput type="number" min="1" step="0.01" value={prices[optionId] ?? String(option.price)} onChange={(event) => setPrices({ ...prices, [optionId]: event.target.value })} />
+                    </Field>
+                    <Button variant="secondary" disabled={saving} onClick={() => {
+                      const amount = Number(prices[optionId] ?? option.price);
+                      if (!Number.isFinite(amount) || amount < 1 || Math.abs(Math.round(amount * 100) - amount * 100) > 0.000001) {
+                        setError("Enter an amount of at least INR 1 with at most two decimal places.");
+                        return;
+                      }
+                      setSaving(true);
+                      setError(null);
+                      void onSaveSubservice({ ...subserviceToForm(editor.id!, option), price: amount }, optionId)
+                        .then(() => setPrices((current) => { const next = { ...current }; delete next[optionId]; return next; }))
+                        .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Unable to save the amount."))
+                        .finally(() => setSaving(false));
+                    }}>Save amount</Button>
+                  </div>;
+                })}
+                {(services.find((service) => String(service.id) === editor.id)?.service_options || []).length === 0 ? (
+                  editor.form.slug === "pan-card" ? (
+                    <p className="text-sm text-slate-600">Add a supported PAN option under Subservices before setting its amount.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-sm text-slate-600">This service has no options. Set an amount to create its first option.</p>
+                      <div className="flex flex-wrap items-end gap-3">
+                        <Field label="Service amount (INR)">
+                          <TextInput type="number" min="1" step="0.01" value={firstPrice} onChange={(event) => setFirstPrice(event.target.value)} />
+                        </Field>
+                        <Button variant="secondary" disabled={saving} onClick={() => {
+                          const amount = Number(firstPrice);
+                          if (!Number.isFinite(amount) || amount < 1 || Math.abs(Math.round(amount * 100) - amount * 100) > 0.000001) {
+                            setError("Enter an amount of at least INR 1 with at most two decimal places.");
+                            return;
+                          }
+                          const service = services.find((item) => String(item.id) === editor.id);
+                          if (!service) {
+                            setError("Service not found. Close and reopen the editor.");
+                            return;
+                          }
+                          setSaving(true);
+                          setError(null);
+                          void onSaveSubservice({ ...emptySubserviceForm(editor.id!), optionKey: "STANDARD_SERVICE", name: serviceName(service), price: amount })
+                            .then(() => setFirstPrice(""))
+                            .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Unable to create the service option."))
+                            .finally(() => setSaving(false));
+                        }}>Create option and save amount</Button>
+                      </div>
+                    </div>
+                  )
+                ) : null}
+              </div>
+            ) : null}
             <div className="space-y-3 rounded-lg border border-[var(--admin-line)] bg-slate-50/60 p-4">
               <CheckboxField label="Active on the website" hint="Inactive services stay hidden from visitors." checked={editor.form.isActive} onChange={(checked) => setEditor({ ...editor, form: { ...editor.form, isActive: checked } })} />
               <CheckboxField label="Featured on the homepage" checked={editor.form.isFeatured} onChange={(checked) => setEditor({ ...editor, form: { ...editor.form, isFeatured: checked } })} />

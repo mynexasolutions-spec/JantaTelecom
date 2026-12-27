@@ -958,7 +958,7 @@ export function AdminPanelClient({ admin, initialTab }: { admin: AdminIdentity; 
             {activeView === "leads" ? <ContactLeadsPanel leads={leads} onUpdate={updateLead} onDelete={deleteLead} /> : null}
 
             {activeView === "services" ? (
-              <ServicesPanel services={services} owner={owner && cmsAvailable} query={serviceQuery} onQueryChange={setServiceQuery} onSave={saveService} onDelete={deleteService} />
+              <ServicesPanel services={services} owner={owner && cmsAvailable} query={serviceQuery} onQueryChange={setServiceQuery} onSave={saveService} onSaveSubservice={saveSubservice} onDelete={deleteService} />
             ) : null}
             {activeView === "subservices" ? (
               <SubservicesPanel services={services} owner={owner && cmsAvailable} query={subserviceQuery} onQueryChange={setSubserviceQuery} onSave={saveSubservice} onDelete={deleteSubservice} />

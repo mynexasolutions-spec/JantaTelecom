@@ -1,14 +1,14 @@
 ﻿import { NextResponse } from "next/server";
-import { getCustomerSession } from "@/lib/auth";
+import { getCustomerSession, verifyPaymentToken } from "@/lib/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/config";
 import { confirmCapturedPayment, ownedOrder, paymentConfig, verifySignature } from "@/lib/razorpay";
 
 export async function POST(req: Request) {
   try {
     const session = await getCustomerSession();
-    if (!session) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
-    const body = await req.json() as { orderId?: string; razorpay_payment_id?: string; razorpay_signature?: string };
-    const order = ownedOrder(String(body.orderId || ""), session.customerId);
+    const body = await req.json() as { orderId?: string; paymentToken?: string; razorpay_payment_id?: string; razorpay_signature?: string };
+    const orderId = String(body.orderId || "");
+    const order = ownedOrder(orderId, session?.customerId, verifyPaymentToken(body.paymentToken, orderId));
     const result = await createSupabaseAdminClient().from("razorpay_orders").select("razorpay_order_id").eq("application_order_id", order.orderId).single();
     const gatewayId = result.data?.razorpay_order_id as string | undefined;
     const paymentId = String(body.razorpay_payment_id || "");

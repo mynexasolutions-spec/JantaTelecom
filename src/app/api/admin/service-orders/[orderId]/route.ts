@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/admin-access";
 import {
   addOrderEvent,
   getOrderEvents,
@@ -11,9 +12,10 @@ import {
   listWhatsAppLogs,
   updateServiceOrderAdmin,
 } from "@/lib/db";
-import { saveGenericOrderFile } from "@/lib/storage";
+import { DocumentValidationError, saveGenericOrderFile } from "@/lib/storage";
 import type { ServiceOrderStatus } from "@/lib/types";
 import { dispatchServiceReadyWhatsApp } from "@/lib/whatsapp";
+import { mirrorApplicationStatus } from "@/lib/supabase/mirror";
 
 export async function GET(
   _req: Request,
@@ -28,6 +30,7 @@ export async function GET(
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
+  if (!canAccessBranch(admin, order.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   return NextResponse.json({
     order,
     events: getOrderEvents(order.orderId),
@@ -50,6 +53,7 @@ export async function PATCH(
   if (!existing) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
+  if (!canAccessBranch(admin, existing.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
   const body = (await req.json()) as {
     status?: ServiceOrderStatus;
@@ -61,6 +65,16 @@ export async function PATCH(
     adminNotes?: string | null;
     refundStatus?: "NONE" | "REQUESTED" | "REFUNDED";
   };
+
+  const statuses: ServiceOrderStatus[] = ["PENDING_PAYMENT", "PAID_PENDING_VERIFICATION", "UNDER_VERIFICATION", "PROCESSING", "SUBMITTED", "COMPLETED", "REJECTED"];
+  if (body.status && !statuses.includes(body.status)) {
+    return NextResponse.json({ error: "Invalid service application status." }, { status: 400 });
+  }
+  if (body.branchId && !canAccessBranch(admin, body.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+
+  if (existing.paymentStatus !== "PAID" && body.status && body.status !== "PENDING_PAYMENT") {
+    return NextResponse.json({ error: "Payment must be confirmed before processing the application." }, { status: 409 });
+  }
 
   let nextQr = existing.qrVerificationCode;
   if (body.generateQr && !nextQr) {
@@ -84,6 +98,8 @@ export async function PATCH(
   if (!updated) {
     return NextResponse.json({ error: "Failed to update order." }, { status: 500 });
   }
+
+  await mirrorApplicationStatus({ orderId: updated.orderId, status: updated.status, adminNotes: updated.adminNotes, actor: admin.name || admin.email });
 
   addOrderEvent({
     orderId: updated.orderId,
@@ -124,6 +140,14 @@ export async function POST(
   const existing = getServiceOrderByOrderId(orderId);
   if (!existing) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
+  }
+  if (!canAccessBranch(admin, existing.branchId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+
+  if (existing.paymentStatus !== "PAID") {
+    return NextResponse.json({ error: "Payment must be confirmed before issuing a document." }, { status: 409 });
+  }
+  if (existing.status === "REJECTED") {
+    return NextResponse.json({ error: "Reopen the rejected application before issuing a document." }, { status: 409 });
   }
 
   try {
@@ -173,13 +197,15 @@ export async function POST(
       return NextResponse.json({ error: "Failed to save PDF." }, { status: 500 });
     }
 
+    await mirrorApplicationStatus({ orderId: updated.orderId, status: updated.status, adminNotes: updated.adminNotes, actor: admin.name || admin.email });
+
     addOrderEvent({
       orderId: updated.orderId,
       status: "COMPLETED",
       title: "Final Document PDF Uploaded",
       description: `PDF (${saved.originalName}) uploaded${
         nextQr ? ` & QR (${nextQr}) generated` : ""
-      }. Customer notified via WhatsApp.`,
+      }.`,
       actor: admin.name || "Admin",
     });
 
@@ -210,7 +236,7 @@ export async function POST(
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to upload PDF." },
-      { status: 500 }
+      { status: err instanceof DocumentValidationError ? 400 : 500 }
     );
   }
 }

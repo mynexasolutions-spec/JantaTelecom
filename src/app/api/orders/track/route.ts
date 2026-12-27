@@ -32,7 +32,7 @@ export async function GET(req: Request) {
     const isOwner = session && session.customerId === panOrder.customerId;
     const mobileVerified = mobile.length >= 4 && panOrder.mobile.endsWith(mobile.slice(-4));
     const fullMobileMatch = mobile.length === 10 && panOrder.mobile === mobile;
-    const events = getOrderEvents(panOrder.orderId);
+    const events = getOrderEvents(panOrder.orderId).map((event) => ({ ...event, description: "", actor: "" }));
 
     return NextResponse.json({
       tracking: {
@@ -49,12 +49,12 @@ export async function GET(req: Request) {
         slipUploadedAt: panOrder.slipUploadedAt,
         createdAt: panOrder.createdAt,
         updatedAt: panOrder.updatedAt,
-        adminNotes: panOrder.adminNotes,
+        adminNotes: null,
         canDownloadDirectly: Boolean(isOwner || fullMobileMatch),
         downloadUrl: `/api/orders/${encodeURIComponent(panOrder.orderId)}/slip${
           fullMobileMatch ? `?mobile=${encodeURIComponent(mobile)}` : ""
         }`,
-        mobileHint: `******${panOrder.mobile.slice(-4)}`,
+        mobileHint: "Hidden",
         mobileVerified: Boolean(isOwner || mobileVerified),
         events,
       },
@@ -66,7 +66,7 @@ export async function GET(req: Request) {
     const isOwner = session && session.customerId === svcOrder.customerId;
     const mobileVerified = mobile.length >= 4 && svcOrder.mobile.endsWith(mobile.slice(-4));
     const fullMobileMatch = mobile.length === 10 && svcOrder.mobile === mobile;
-    const events = getOrderEvents(svcOrder.orderId);
+    const events = getOrderEvents(svcOrder.orderId).map((event) => ({ ...event, description: "", actor: "" }));
 
     return NextResponse.json({
       tracking: {
@@ -87,12 +87,12 @@ export async function GET(req: Request) {
         slipUploadedAt: svcOrder.finalUploadedAt,
         createdAt: svcOrder.createdAt,
         updatedAt: svcOrder.updatedAt,
-        adminNotes: svcOrder.adminNotes,
+        adminNotes: null,
         canDownloadDirectly: Boolean(isOwner || fullMobileMatch),
         downloadUrl: `/api/service-orders/${encodeURIComponent(svcOrder.orderId)}/pdf${
           fullMobileMatch ? `?mobile=${encodeURIComponent(mobile)}` : ""
         }`,
-        mobileHint: `******${svcOrder.mobile.slice(-4)}`,
+        mobileHint: "Hidden",
         mobileVerified: Boolean(isOwner || mobileVerified),
         events,
       },
