@@ -1,20 +1,16 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   createOrderDocToken,
   getCustomerSession,
-  setCustomerSession,
 } from "@/lib/auth";
 import {
-  createOrGetCustomer,
   createServiceOrder,
   generateNextServiceOrderId,
-  getCatalogItemByKey,
   getOrderEvents,
   listServiceOrdersByCustomerId,
   listWhatsAppLogs,
 } from "@/lib/db";
-import { getDigitalModuleBySlug } from "@/lib/modules";
+import { getPublicCmsService } from "@/lib/cms-catalog";
 import { isImageKitConfigured, uploadToImageKit } from "@/lib/imagekit";
 import { saveGenericOrderFile } from "@/lib/storage";
 import { mirrorApplication, type MirroredDocument } from "@/lib/supabase/mirror";
@@ -38,12 +34,17 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const authenticatedCustomer = await getCustomerSession();
+    if (!authenticatedCustomer) {
+      return NextResponse.json({ error: "Please sign in or create an account before applying." }, { status: 401 });
+    }
+
     const formData = await req.formData();
     const moduleSlug = String(formData.get("moduleSlug") || "").trim();
     const subServiceKey = String(formData.get("subServiceKey") || "").trim();
     const branchId = String(formData.get("branchId") || "WADALA_WEST").trim();
 
-    const mod = getDigitalModuleBySlug(moduleSlug);
+    const mod = await getPublicCmsService(moduleSlug);
     if (!mod || moduleSlug === "pan-card") {
       return NextResponse.json(
         { error: "Invalid service module selected." },
@@ -51,8 +52,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const catalogItem = getCatalogItemByKey(subServiceKey);
-    if (!catalogItem || !catalogItem.isActive) {
+    const catalogItem = mod.defaultSubServices.find(
+      (option) => option.key === subServiceKey && option.isActive !== false
+    );
+    if (!catalogItem) {
       return NextResponse.json(
         { error: "Selected sub-service is unavailable." },
         { status: 400 }
@@ -62,11 +65,8 @@ export async function POST(req: Request) {
     const applicantName = String(formData.get("applicantName") || "").trim();
     const mobile = String(formData.get("mobile") || "").replace(/\D/g, "");
     const email = String(formData.get("email") || "").trim();
-    const accountPassword = String(formData.get("accountPassword") || "password123");
-    const paymentMethod = String(formData.get("paymentMethod") || "Online Application").trim();
-    const paymentTxnId =
-      String(formData.get("paymentTxnId") || "").trim() ||
-      `PAY-JT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const paymentMethod = "Razorpay";
+    const paymentTxnId = "";
 
     if (!applicantName || mobile.length !== 10 || !email) {
       return NextResponse.json(
@@ -132,36 +132,21 @@ export async function POST(req: Request) {
       });
     }
 
-    const session = await getCustomerSession();
-    const customer = session
-      ? {
-          id: session.customerId,
-          fullName: session.fullName,
-          mobile: session.mobile,
-          email,
-        }
-      : createOrGetCustomer({
-          fullName: applicantName,
-          mobile,
-          email,
-          password: accountPassword.length >= 6 ? accountPassword : "password123",
-        });
-
-    if (!session) {
-      await setCustomerSession({
-        customerId: customer.id,
-        mobile: customer.mobile,
-        fullName: customer.fullName,
-      });
-    }
+    const session = authenticatedCustomer;
+    const customer = {
+      id: session.customerId,
+      fullName: session.fullName,
+      mobile: session.mobile,
+      email,
+    };
 
     const order = createServiceOrder({
       orderId,
       customerId: customer.id,
       moduleSlug: mod.slug,
       moduleTitle: mod.title,
-      subServiceKey: catalogItem.subServiceKey,
-      subServiceName: catalogItem.subServiceName,
+      subServiceKey: catalogItem.key,
+      subServiceName: catalogItem.name,
       branchId,
       applicantName,
       mobile,

@@ -881,6 +881,7 @@ function BannerDrawer({
 export function BannersPanel({
   banners,
   owner,
+  cmsAvailable,
   query,
   onQueryChange,
   onSave,
@@ -889,6 +890,7 @@ export function BannersPanel({
 }: {
   banners: Banner[];
   owner: boolean;
+  cmsAvailable: boolean;
   query: string;
   onQueryChange: (value: string) => void;
   onSave: (form: BannerForm, file: File | null, id?: string) => Promise<void>;
@@ -960,19 +962,25 @@ export function BannersPanel({
 
       {error && !editor ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{error}</p> : null}
 
-      <article className="flex flex-col gap-4 rounded-xl border border-[var(--admin-line)] bg-white p-4 sm:flex-row sm:items-center">
-        <div className="relative h-28 w-full shrink-0 overflow-hidden rounded-lg bg-slate-100 sm:h-20 sm:w-36">
-          <Image src={preview.imageUrl} alt={preview.altText} fill sizes="144px" unoptimized className="object-cover" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={preview.source === "published" ? "accent" : "neutral"}>{preview.source === "published" ? "Published hero" : "Default hero"}</Badge>
-            <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--admin-muted)]">Currently live</span>
+      {cmsAvailable ? (
+        <article className="flex flex-col gap-4 rounded-xl border border-[var(--admin-line)] bg-white p-4 sm:flex-row sm:items-center">
+          <div className="relative h-28 w-full shrink-0 overflow-hidden rounded-lg bg-slate-100 sm:h-20 sm:w-36">
+            <Image src={preview.imageUrl} alt={preview.altText} fill sizes="144px" unoptimized className="object-cover" />
           </div>
-          <p className="mt-1.5 truncate text-sm font-semibold text-[var(--admin-ink)]">{preview.title.split("\n").join(" ")}</p>
-          <p className="mt-0.5 line-clamp-1 text-xs text-[var(--admin-muted)]">{preview.subtitle}</p>
-        </div>
-      </article>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={preview.source === "published" ? "accent" : "neutral"}>{preview.source === "published" ? "Published hero" : "Default hero"}</Badge>
+              <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--admin-muted)]">Currently live</span>
+            </div>
+            <p className="mt-1.5 truncate text-sm font-semibold text-[var(--admin-ink)]">{preview.title.split("\n").join(" ")}</p>
+            <p className="mt-0.5 line-clamp-1 text-xs text-[var(--admin-muted)]">{preview.subtitle}</p>
+          </div>
+        </article>
+      ) : (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          The live hero preview is unavailable until the CMS connection and required migrations are healthy.
+        </p>
+      )}
 
       <TableShell>
         <TableToolbar>

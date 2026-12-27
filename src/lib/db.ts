@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { hashPassword } from "./auth";
+import { hashPassword, verifyPassword } from "./auth";
 import { DIGITAL_MODULES } from "./modules";
-import { getDataDir, getStorageRoot } from "./runtime-paths";
-import { buildSampleSlipPdf, writeSeedAssets } from "./storage";
+import { getDataDir } from "./runtime-paths";
 import type {
   ApplicantCategory,
   Branch,
@@ -211,297 +210,9 @@ function getDb(): DatabaseSync {
     }
   }
 
-  seedInitialData(db);
   seedPlatformModules(db);
   dbInstance = db;
   return db;
-}
-
-function seedInitialData(db: DatabaseSync): void {
-  const countRow = db
-    .prepare("SELECT COUNT(*) as count FROM pan_orders")
-    .get() as { count: number };
-  if (countRow.count > 0) return;
-
-  const assets = writeSeedAssets();
-  const now = new Date();
-  const daysAgo = (d: number) =>
-    new Date(now.getTime() - d * 24 * 60 * 60 * 1000).toISOString();
-
-  // Seed demo customer 1 (Rahul Sharma)
-  const customerPassHash = hashPassword("password123");
-  const c1 = db
-    .prepare(
-      `INSERT INTO customers (full_name, mobile, email, password_hash, created_at)
-       VALUES (?, ?, ?, ?, ?)`
-    )
-    .run("Rahul Ramesh Sharma", "9876543210", "rahul@example.com", customerPassHash, daysAgo(4));
-  const c1Id = Number(c1.lastInsertRowid);
-
-  const c2 = db
-    .prepare(
-      `INSERT INTO customers (full_name, mobile, email, password_hash, created_at)
-       VALUES (?, ?, ?, ?, ?)`
-    )
-    .run("Priya Suresh Nair", "9820112233", "priya.nair@example.com", customerPassHash, daysAgo(1));
-  const c2Id = Number(c2.lastInsertRowid);
-
-  // Order 1: SLIP_READY (New PAN)
-  db.prepare(
-    `INSERT INTO pan_orders (
-      order_id, customer_id, service_type, applicant_category,
-      full_name, name_on_pan, father_name, mother_name, dob, gender,
-      aadhaar_number, mobile, email, address_line, city, state, pincode,
-      existing_pan_number, correction_details_json,
-      fee_amount, payment_status, payment_method, payment_txn_id,
-      status, provider_name, provider_ref_number, acknowledgement_number, admin_notes,
-      aadhaar_doc_path, aadhaar_doc_name, photo_doc_path, photo_doc_name,
-      signature_doc_path, signature_doc_name, existing_pan_doc_path, existing_pan_doc_name,
-      slip_pdf_path, slip_pdf_name, slip_uploaded_at, created_at, updated_at
-    ) VALUES (
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-    )`
-  ).run(
-    "JT-PAN-2026-000101",
-    c1Id,
-    "NEW_PAN",
-    "INDIVIDUAL",
-    "Rahul Ramesh Sharma",
-    "RAHUL R SHARMA",
-    "Ramesh Sharma",
-    "Sunita Sharma",
-    "1995-08-14",
-    "MALE",
-    "458923419012",
-    "9876543210",
-    "rahul@example.com",
-    "Flat 204, Sai Krupa Building, R A K Road, Wadala",
-    "Mumbai",
-    "Maharashtra",
-    "400031",
-    null,
-    null,
-    250,
-    "PAID",
-    "UPI (GPay / PhonePe)",
-    "PAY-JT-984210",
-    "SLIP_READY",
-    "PROTEAN_NSDL",
-    "NSDL-2026-88412",
-    "881045920384712",
-    "Documents verified cleanly. Filed via Protean NSDL portal and slip uploaded.",
-    assets.sampleAadhaarPath,
-    "aadhaar-rahul.pdf",
-    assets.samplePhotoPath,
-    "photo-rahul.png",
-    assets.sampleSignaturePath,
-    "signature-rahul.png",
-    null,
-    null,
-    assets.sampleSlipPath,
-    "JT-PAN-2026-000101-acknowledgement-slip.pdf",
-    daysAgo(1),
-    daysAgo(3),
-    daysAgo(1)
-  );
-
-  // Order 2: PAN_CORRECTION (Submitted to provider)
-  const corrJson: CorrectionDetails = {
-    requestedFields: ["NAME", "DOB"],
-    correctedName: "RAHUL RAMESH SHARMA",
-    correctedDob: "1995-08-14",
-    correctionReason: "Spelling error in surname and date of birth mismatch with Aadhaar",
-  };
-  db.prepare(
-    `INSERT INTO pan_orders (
-      order_id, customer_id, service_type, applicant_category,
-      full_name, name_on_pan, father_name, mother_name, dob, gender,
-      aadhaar_number, mobile, email, address_line, city, state, pincode,
-      existing_pan_number, correction_details_json,
-      fee_amount, payment_status, payment_method, payment_txn_id,
-      status, provider_name, provider_ref_number, acknowledgement_number, admin_notes,
-      aadhaar_doc_path, aadhaar_doc_name, photo_doc_path, photo_doc_name,
-      signature_doc_path, signature_doc_name, existing_pan_doc_path, existing_pan_doc_name,
-      slip_pdf_path, slip_pdf_name, slip_uploaded_at, created_at, updated_at
-    ) VALUES (
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-    )`
-  ).run(
-    "JT-PAN-2026-000102",
-    c1Id,
-    "PAN_CORRECTION",
-    "INDIVIDUAL",
-    "Rahul Ramesh Sharma",
-    "RAHUL RAMESH SHARMA",
-    "Ramesh Sharma",
-    "Sunita Sharma",
-    "1995-08-14",
-    "MALE",
-    "458923419012",
-    "9876543210",
-    "rahul@example.com",
-    "Flat 204, Sai Krupa Building, R A K Road, Wadala",
-    "Mumbai",
-    "Maharashtra",
-    "400031",
-    "ABCDE1234F",
-    JSON.stringify(corrJson),
-    250,
-    "PAID",
-    "UPI (Paytm)",
-    "PAY-JT-984355",
-    "SUBMITTED_TO_PROVIDER",
-    "UTIITSL",
-    "UTI-PSA-77319",
-    null,
-    "CSF correction filed via UTIITSL PSA. Waiting for acknowledgement PDF.",
-    "uploads/JT-PAN-2026-000102/aadhaar-sample.pdf",
-    "aadhaar-correction.pdf",
-    "uploads/JT-PAN-2026-000102/photo-sample.png",
-    "photo-rahul.png",
-    "uploads/JT-PAN-2026-000102/signature-sample.png",
-    "signature-rahul.png",
-    "uploads/JT-PAN-2026-000102/aadhaar-sample.pdf",
-    "existing-pan-copy.pdf",
-    null,
-    null,
-    null,
-    daysAgo(2),
-    daysAgo(1)
-  );
-
-  // Order 3: PAID_PENDING_VERIFICATION (Priya Nair)
-  db.prepare(
-    `INSERT INTO pan_orders (
-      order_id, customer_id, service_type, applicant_category,
-      full_name, name_on_pan, father_name, mother_name, dob, gender,
-      aadhaar_number, mobile, email, address_line, city, state, pincode,
-      existing_pan_number, correction_details_json,
-      fee_amount, payment_status, payment_method, payment_txn_id,
-      status, provider_name, provider_ref_number, acknowledgement_number, admin_notes,
-      aadhaar_doc_path, aadhaar_doc_name, photo_doc_path, photo_doc_name,
-      signature_doc_path, signature_doc_name, existing_pan_doc_path, existing_pan_doc_name,
-      slip_pdf_path, slip_pdf_name, slip_uploaded_at, created_at, updated_at
-    ) VALUES (
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-    )`
-  ).run(
-    "JT-PAN-2026-000103",
-    c2Id,
-    "NEW_PAN",
-    "INDIVIDUAL",
-    "Priya Suresh Nair",
-    "PRIYA S NAIR",
-    "Suresh Nair",
-    "Lakshmi Nair",
-    "1999-03-22",
-    "FEMALE",
-    "612398745021",
-    "9820112233",
-    "priya.nair@example.com",
-    "18/B, Matunga Labour Camp, Wadala West",
-    "Mumbai",
-    "Maharashtra",
-    "400019",
-    null,
-    null,
-    250,
-    "PAID",
-    "Debit / Credit Card",
-    "PAY-JT-984912",
-    "PAID_PENDING_VERIFICATION",
-    null,
-    null,
-    null,
-    null,
-    "uploads/JT-PAN-2026-000103/aadhaar-sample.pdf",
-    "aadhaar-priya.pdf",
-    "uploads/JT-PAN-2026-000103/photo-sample.png",
-    "photo-priya.png",
-    "uploads/JT-PAN-2026-000103/signature-sample.png",
-    "signature-priya.png",
-    null,
-    null,
-    null,
-    null,
-    null,
-    daysAgo(0.2),
-    daysAgo(0.2)
-  );
-
-  // Events
-  const insertEvent = db.prepare(
-    `INSERT INTO order_events (order_id, status, title, description, actor, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  );
-
-  insertEvent.run(
-    "JT-PAN-2026-000101",
-    "PAID_PENDING_VERIFICATION",
-    "Order Placed & Payment Confirmed",
-    "Payment of ₹250 received via UPI (PAY-JT-984210).",
-    "Customer",
-    daysAgo(3)
-  );
-  insertEvent.run(
-    "JT-PAN-2026-000101",
-    "SUBMITTED_TO_PROVIDER",
-    "Submitted via Protean (NSDL e-Gov)",
-    "Application processed via authorized provider. Ref: NSDL-2026-88412.",
-    "Admin",
-    daysAgo(2)
-  );
-  insertEvent.run(
-    "JT-PAN-2026-000101",
-    "SLIP_READY",
-    "Acknowledgement Slip Uploaded",
-    "Acknowledgement #881045920384712 entered and PDF slip uploaded. WhatsApp notification triggered.",
-    "Admin",
-    daysAgo(1)
-  );
-
-  insertEvent.run(
-    "JT-PAN-2026-000102",
-    "PAID_PENDING_VERIFICATION",
-    "PAN Correction Order Placed",
-    "Payment of ₹250 received for PAN Correction (ABCDE1234F).",
-    "Customer",
-    daysAgo(2)
-  );
-  insertEvent.run(
-    "JT-PAN-2026-000102",
-    "SUBMITTED_TO_PROVIDER",
-    "Submitted via UTIITSL PSA",
-    "CSF correction application filed with UTIITSL (Ref: UTI-PSA-77319).",
-    "Admin",
-    daysAgo(1)
-  );
-
-  insertEvent.run(
-    "JT-PAN-2026-000103",
-    "PAID_PENDING_VERIFICATION",
-    "Order Placed & Payment Confirmed",
-    "Payment of ₹250 received via Debit / Credit Card (PAY-JT-984912).",
-    "Customer",
-    daysAgo(0.2)
-  );
-
-  // WhatsApp log for Order 1
-  db.prepare(
-    `INSERT INTO whatsapp_logs (order_id, recipient_mobile, message_text, status, provider_response, wa_link, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    "JT-PAN-2026-000101",
-    "919876543210",
-    "Hello Rahul Ramesh Sharma, Good news from *JANTA TELECOM*! Your *New PAN Card* application acknowledgement slip is now ready. Order ID: JT-PAN-2026-000101 | Ack No: 881045920384712",
-    "LOGGED_LOCAL_MODE",
-    "Auto-queued when slip PDF was uploaded.",
-    "https://wa.me/919876543210",
-    daysAgo(1)
-  );
 }
 
 function mapOrderRow(row: Record<string, unknown>): PanOrder {
@@ -610,6 +321,14 @@ export function getCustomerById(id: number): CustomerUser | null {
     email: String(row.email),
     createdAt: String(row.created_at),
   };
+}
+
+export function resetLegacyCustomerPassword(id: number, password: string): boolean {
+  const db = getDb();
+  const row = db.prepare("SELECT password_hash FROM customers WHERE id = ?").get(id) as { password_hash: string } | undefined;
+  if (!row || !verifyPassword("password123", row.password_hash)) return false;
+  const result = db.prepare("UPDATE customers SET password_hash = ? WHERE id = ? AND password_hash = ?").run(hashPassword(password), id, row.password_hash);
+  return Number(result.changes) === 1;
 }
 
 export function listCustomers(query = ""): CustomerUser[] {
@@ -738,7 +457,7 @@ export function createPanOrder(input: {
       status, aadhaar_doc_path, aadhaar_doc_name,
       photo_doc_path, photo_doc_name, signature_doc_path, signature_doc_name,
       existing_pan_doc_path, existing_pan_doc_name, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, 'PAID_PENDING_VERIFICATION', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     input.orderId,
     input.customerId,
@@ -776,9 +495,9 @@ export function createPanOrder(input: {
 
   addOrderEvent({
     orderId: input.orderId,
-    status: "PAID_PENDING_VERIFICATION",
-    title: "Order Placed & Payment Confirmed",
-    description: `Payment of ₹${input.feeAmount} received via ${input.paymentMethod} (Txn: ${input.paymentTxnId}).`,
+    status: "PENDING_PAYMENT",
+    title: "Application submitted",
+    description: `Payment of ₹${input.feeAmount} is pending.`,
     actor: "Customer",
   });
 
@@ -886,6 +605,9 @@ export function updateOrderAdminFields(
   const db = getDb();
   const existing = getOrderByOrderId(orderId);
   if (!existing) return null;
+  if (existing.paymentStatus !== "PAID" && updates.status && updates.status !== "PENDING_PAYMENT") {
+    throw new Error("Payment must be confirmed before processing the application.");
+  }
 
   const now = new Date().toISOString();
   const nextStatus = updates.status ?? existing.status;
@@ -1041,22 +763,6 @@ function seedPlatformModules(db: DatabaseSync): void {
     );
   }
 
-  const staffCount = (
-    db.prepare("SELECT COUNT(*) as c FROM staff_users").get() as { c: number }
-  ).c;
-  if (staffCount === 0) {
-    const now = new Date().toISOString();
-    const staffPass = hashPassword("Staff@2026");
-    const ownerPass = hashPassword("Janta@Admin#2026");
-    const insStaff = db.prepare(
-      `INSERT INTO staff_users (name, email, password_hash, role, branch_id, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?)`
-    );
-    insStaff.run("Janta Telecom Owner", "admin@jantatelecom.in", ownerPass, "OWNER", "ALL", now);
-    insStaff.run("Imran Shaikh (Wadala West)", "staff.west@jantatelecom.in", staffPass, "STAFF", "WADALA_WEST", now);
-    insStaff.run("Rohan Patil (Wadala East)", "staff.east@jantatelecom.in", staffPass, "STAFF", "WADALA_EAST", now);
-  }
-
   const catCount = (
     db.prepare("SELECT COUNT(*) as c FROM service_catalog").get() as { c: number }
   ).c;
@@ -1085,166 +791,7 @@ function seedPlatformModules(db: DatabaseSync): void {
 
   migrateCatalogPricing(db);
 
-  const svcOrderCount = (
-    db.prepare("SELECT COUNT(*) as c FROM service_orders").get() as { c: number }
-  ).c;
-  if (svcOrderCount === 0) {
-    const c1 = db
-      .prepare("SELECT id FROM customers WHERE mobile = '9876543210' LIMIT 1")
-      .get() as { id: number } | undefined;
-    if (c1) {
-      const now = new Date();
-      const daysAgo = (d: number) =>
-        new Date(now.getTime() - d * 24 * 60 * 60 * 1000).toISOString();
 
-      // Write sample Nikah Nama PDF
-      const nnDir = path.join(getStorageRoot(), "slips", "JT-NN-2026-000201");
-      fs.mkdirSync(nnDir, { recursive: true });
-      const nnPdfFile = path.join(nnDir, "nikah-nama-JT-NN-2026-000201.pdf");
-      if (!fs.existsSync(nnPdfFile)) {
-        fs.writeFileSync(
-          nnPdfFile,
-          buildSampleSlipPdf([
-            "JANTA TELECOM - COMPUTER TYPED NIKAH NAMA",
-            "Rustic Green Luxury Edition (English / Hindi / Urdu)",
-            "---------------------------------------------------------------------",
-            "Order ID: JT-NN-2026-000201",
-            "Certificate Number: NN-JT-2026-8841",
-            "QR Verification Code: JT-QR-NN-2026001",
-            "Husband Name: IMRAN KHALID ANSARI (S/o Khalid Ansari)",
-            "Wife Name: AYESHA FAROOQ SHAIKH (D/o Farooq Shaikh)",
-            "Date of Nikah: 2024-11-18",
-            "Place of Nikah: Wadala East Masjid, Mumbai",
-            "Note: Privately issued Janta Telecom typed Nikah Nama record.",
-          ])
-        );
-      }
-
-      db.prepare(
-        `INSERT INTO service_orders (
-          order_id, customer_id, module_slug, module_title, sub_service_key, sub_service_name,
-          branch_id, assigned_staff_id, applicant_name, mobile, email,
-          form_data_json, attachments_json, fee_amount, payment_status, payment_method, payment_txn_id,
-          status, reference_number, certificate_number, qr_verification_code, admin_notes,
-          final_pdf_path, final_pdf_name, final_uploaded_at, refund_status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NONE', ?, ?)`
-      ).run(
-        "JT-NN-2026-000201",
-        c1.id,
-        "nikah-nama",
-        "Nikah Nama Services",
-        "TRILINGUAL_NIKAH",
-        "Trilingual Luxury Nikah Nama (EN / HI / UR)",
-        "WADALA_WEST",
-        2,
-        "Rahul Ramesh Sharma",
-        "9876543210",
-        "rahul@example.com",
-        JSON.stringify({
-          husbandName: "Imran Khalid Ansari",
-          husbandFatherName: "Khalid Ansari",
-          wifeName: "Ayesha Farooq Shaikh",
-          wifeFatherName: "Farooq Shaikh",
-          nikahDate: "2024-11-18",
-          nikahPlace: "Wadala East Masjid, Mumbai",
-          languageFormat: "English + Hindi + Urdu",
-          designTheme: "Rustic Green Luxury (Framora)",
-          address: "Wadala, Mumbai - 400031",
-        }),
-        JSON.stringify([
-          {
-            key: "husbandId",
-            label: "Husband Aadhaar / ID",
-            path: "uploads/JT-PAN-2026-000101/aadhaar-sample.pdf",
-            originalName: "husband-aadhaar.pdf",
-          },
-          {
-            key: "husbandPhoto",
-            label: "Husband Photo",
-            path: "uploads/JT-PAN-2026-000101/photo-sample.png",
-            originalName: "husband-photo.png",
-          },
-        ]),
-        2000,
-        "UPI (GPay / PhonePe)",
-        "PAY-JT-774102",
-        "COMPLETED",
-        "REF-NN-2026-01",
-        "NN-JT-2026-8841",
-        "JT-QR-NN-2026001",
-        "Luxury trilingual Nikah Nama PDF prepared and QR verification published.",
-        "slips/JT-NN-2026-000201/nikah-nama-JT-NN-2026-000201.pdf",
-        "nikah-nama-JT-NN-2026-000201.pdf",
-        daysAgo(1),
-        daysAgo(2),
-        daysAgo(1)
-      );
-
-      db.prepare(
-        `INSERT INTO service_orders (
-          order_id, customer_id, module_slug, module_title, sub_service_key, sub_service_name,
-          branch_id, assigned_staff_id, applicant_name, mobile, email,
-          form_data_json, attachments_json, fee_amount, payment_status, payment_method, payment_txn_id,
-          status, reference_number, certificate_number, qr_verification_code, admin_notes,
-          final_pdf_path, final_pdf_name, final_uploaded_at, refund_status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NONE', ?, ?)`
-      ).run(
-        "JT-GUM-2026-000202",
-        c1.id,
-        "gumasta",
-        "Gumasta Licence (Mumbai)",
-        "NEW_GUMASTA",
-        "New Gumasta Licence",
-        "WADALA_EAST",
-        3,
-        "Rahul Ramesh Sharma",
-        "9876543210",
-        "rahul@example.com",
-        JSON.stringify({
-          shopName: "Sharma Electronics & Mobile",
-          natureOfBusiness: "Retail Electronics & Accessories",
-          employeeCount: "3",
-          shopAddress: "Shop 4, BPT Market, Wadala East, Mumbai - 400037",
-        }),
-        JSON.stringify([
-          {
-            key: "ownerKyc",
-            label: "Owner Aadhaar & PAN",
-            path: "uploads/JT-PAN-2026-000101/aadhaar-sample.pdf",
-            originalName: "owner-kyc.pdf",
-          },
-        ]),
-        1200,
-        "UPI (Paytm)",
-        "PAY-JT-774889",
-        "PROCESSING",
-        "MAH-LAB-88412",
-        null,
-        null,
-        "Shop photos verified; filed on Maharashtra Labour portal.",
-        null,
-        null,
-        null,
-        daysAgo(1),
-        daysAgo(0.5)
-      );
-
-      addOrderEvent({
-        orderId: "JT-NN-2026-000201",
-        status: "COMPLETED",
-        title: "Nikah Nama PDF & QR Published",
-        description: "Typed Nikah Nama PDF uploaded with QR code JT-QR-NN-2026001.",
-        actor: "Admin",
-      });
-      addOrderEvent({
-        orderId: "JT-GUM-2026-000202",
-        status: "PROCESSING",
-        title: "Gumasta Application Under Processing",
-        description: "Assigned to Wadala East branch and filed (Ref: MAH-LAB-88412).",
-        actor: "Staff",
-      });
-    }
-  }
 }
 
 function migrateCatalogPricing(db: DatabaseSync): void {
@@ -1602,7 +1149,7 @@ export function createServiceOrder(input: {
       branch_id, applicant_name, mobile, email, form_data_json, attachments_json,
       fee_amount, payment_status, payment_method, payment_txn_id,
       status, refund_status, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, 'PAID_PENDING_VERIFICATION', 'NONE', ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, 'PENDING_PAYMENT', 'NONE', ?, ?)`
   ).run(
     input.orderId,
     input.customerId,
@@ -1625,9 +1172,9 @@ export function createServiceOrder(input: {
 
   addOrderEvent({
     orderId: input.orderId,
-    status: "PAID_PENDING_VERIFICATION",
+    status: "PENDING_PAYMENT",
     title: `${input.subServiceName} Order Placed`,
-    description: `Payment of ₹${input.feeAmount} received via ${input.paymentMethod} (${input.paymentTxnId}).`,
+    description: `Payment of ₹${input.feeAmount} is pending.`,
     actor: "Customer",
   });
 
@@ -1712,6 +1259,9 @@ export function updateServiceOrderAdmin(
   const db = getDb();
   const existing = getServiceOrderByOrderId(orderId);
   if (!existing) return null;
+  if (existing.paymentStatus !== "PAID" && updates.status && updates.status !== "PENDING_PAYMENT") {
+    throw new Error("Payment must be confirmed before processing the application.");
+  }
   const now = new Date().toISOString();
   db.prepare(
     `UPDATE service_orders
@@ -1902,4 +1452,22 @@ export function getCombinedAdminMetrics() {
     todayOrders: Number(panToday.cnt || 0) + Number(svcToday.cnt || 0),
     openTickets: Number(openTickets || 0),
   };
+}
+
+export function recordCapturedPayment(orderId: string, paymentId: string): void {
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const pan = db.prepare("UPDATE pan_orders SET payment_status = 'PAID', payment_method = 'Razorpay', payment_txn_id = ?, status = CASE WHEN status = 'PENDING_PAYMENT' THEN 'PAID_PENDING_VERIFICATION' ELSE status END, updated_at = ? WHERE order_id = ? AND payment_status <> 'PAID'").run(paymentId, new Date().toISOString(), orderId);
+    const service = db.prepare("UPDATE service_orders SET payment_status = 'PAID', payment_method = 'Razorpay', payment_txn_id = ?, status = CASE WHEN status = 'PENDING_PAYMENT' THEN 'PAID_PENDING_VERIFICATION' ELSE status END, updated_at = ? WHERE order_id = ? AND payment_status <> 'PAID'").run(paymentId, new Date().toISOString(), orderId);
+    const existing = getOrderByOrderId(orderId) || getServiceOrderByOrderId(orderId);
+    if (!existing || existing.paymentTxnId !== paymentId) throw new Error("Local application payment could not be reconciled.");
+    if (Number(pan.changes) + Number(service.changes) > 0) {
+      addOrderEvent({ orderId, status: "PAID_PENDING_VERIFICATION", title: "Payment confirmed", description: `Razorpay payment ${paymentId} captured.`, actor: "System" });
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }

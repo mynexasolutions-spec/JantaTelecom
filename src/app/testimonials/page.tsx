@@ -20,6 +20,11 @@ export const dynamic = "force-dynamic";
 
 export default async function TestimonialsPage() {
   const reviews = await getPublicReviews();
+  const reviewCount = reviews.length;
+  const averageRating = reviewCount > 0
+    ? reviews.reduce((total, review) => total + (review.rating ?? 5), 0) / reviewCount
+    : 0;
+  const featuredReview = reviews[0];
   return (
     <div className="min-h-screen flex flex-col bg-[#f5faf6] text-[#10291c]">
       <Navbar />
@@ -32,7 +37,7 @@ export default async function TestimonialsPage() {
               <div className="lg:col-span-7 space-y-5">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-4 py-1 text-xs font-extrabold text-[#084c27] shadow-2xs">
                   <Sparkles className="h-4 w-4 text-[#0b6e3b]" />
-                  Trusted by Thousands Across Mumbai
+                  {reviewCount > 0 ? reviewCount + " Verified Client Review" + (reviewCount === 1 ? "" : "s") : "Verified Client Feedback"}
                 </span>
 
                 <h1 className="font-serif text-3xl sm:text-5xl font-black tracking-tight text-[#082d1a] leading-[1.08]">
@@ -49,17 +54,23 @@ export default async function TestimonialsPage() {
 
                 {/* Rating Summary Pill Strip */}
                 <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <div className="inline-flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-white px-4 py-2.5 shadow-2xs">
-                    <div className="flex text-amber-400">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star key={s} className="h-4 w-4 fill-current" />
-                      ))}
+                  {reviewCount > 0 ? (
+                    <div className="inline-flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-white px-4 py-2.5 shadow-2xs">
+                      <div className="flex text-amber-400">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star key={s} className={"h-4 w-4 " + (s <= Math.round(averageRating) ? "fill-current" : "text-amber-200")} />
+                        ))}
+                      </div>
+                      <span className="text-sm font-black text-slate-900">{averageRating.toFixed(1)} / 5</span>
+                      <span className="text-xs font-semibold text-slate-500">
+                        From {reviewCount} {reviewCount === 1 ? "review" : "reviews"}
+                      </span>
                     </div>
-                    <span className="text-sm font-black text-slate-900">4.9 / 5</span>
-                    <span className="text-xs font-semibold text-slate-500">
-                      Client Satisfaction
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-white px-4 py-2.5 shadow-2xs">
+                      <span className="text-sm font-black text-slate-900">No reviews published yet</span>
+                    </div>
+                  )}
 
                   <Link
                     href="/apply/pan"
@@ -80,7 +91,7 @@ export default async function TestimonialsPage() {
 
                 <div className="grid grid-cols-3 gap-3 pt-1 max-w-lg">
                   {[
-                    { icon: Users, label: "Thousands Served" },
+                    { icon: Users, label: reviewCount > 0 ? `${reviewCount} Verified ${reviewCount === 1 ? "Review" : "Reviews"}` : "Verified Reviews" },
                     { icon: ShieldCheck, label: "Verified Process" },
                     { icon: Award, label: "Wadala Trusted" },
                   ].map((b) => (
@@ -129,71 +140,78 @@ export default async function TestimonialsPage() {
         </section>
 
         {/* FEATURED CLIENT SPOTLIGHT */}
-        <section className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-3xl border border-emerald-200 bg-white overflow-hidden shadow-sm grid lg:grid-cols-12">
-            <div className="lg:col-span-5 relative min-h-[240px]">
-              <Image
-                src="/images/marriage-desk.jpg"
-                alt="Couple consultation at Janta Telecom Mumbai"
-                fill
-                className="object-cover"
-              />
-              <span className="absolute top-4 left-4 rounded-full bg-white/95 border border-emerald-200 px-3.5 py-1 text-xs font-extrabold text-[#084c27] shadow-2xs">
-                Featured Client Story
-              </span>
-            </div>
-
-            <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between space-y-5 bg-gradient-to-br from-white to-[#f8fcfa]">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex text-amber-400">
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <Star key={s} className="h-4 w-4 fill-current" />
-                    ))}
+        {featuredReview ? (
+          <section className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="rounded-3xl border border-emerald-200 bg-white overflow-hidden shadow-sm grid lg:grid-cols-12">
+              <div className="lg:col-span-5 relative min-h-[240px]">
+                {featuredReview.imageUrl ? (
+                  <Image
+                    src={featuredReview.imageUrl}
+                    alt={"Client photo for " + featuredReview.name}
+                    fill
+                    unoptimized
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full min-h-[240px] items-center justify-center bg-gradient-to-br from-[#0b6e3b] to-[#083d20]">
+                    <span className="text-5xl font-black text-white">{featuredReview.initials}</span>
                   </div>
-                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-[#084c27]">
-                    Marriage Certificate + PAN Correction
+                )}
+                <span className="absolute top-4 left-4 rounded-full bg-white/95 border border-emerald-200 px-3.5 py-1 text-xs font-extrabold text-[#084c27] shadow-2xs">
+                  Featured Client Story
+                </span>
+              </div>
+
+              <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between space-y-5 bg-gradient-to-br from-white to-[#f8fcfa]">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex text-amber-400">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star key={s} className={"h-4 w-4 " + (s <= (featuredReview.rating ?? 5) ? "fill-current" : "text-amber-200")} />
+                      ))}
+                    </div>
+                    <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-[#084c27]">
+                      {featuredReview.service || "Verified client feedback"}
+                    </span>
+                  </div>
+
+                  <blockquote className="font-serif text-xl sm:text-2xl font-bold text-[#082d1a] leading-snug">
+                    &ldquo;{featuredReview.quote}&rdquo;
+                  </blockquote>
+
+                  <div className="flex items-center gap-3 pt-1">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#0b6e3b] text-xs font-black text-white">
+                      {featuredReview.initials}
+                    </div>
+                    <div>
+                      <div className="font-extrabold text-sm text-slate-900">
+                        {featuredReview.name}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {[featuredReview.area, "Verified Client"].filter(Boolean).join(" • ")}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5 pt-2 border-t border-emerald-100 text-xs font-semibold text-[#084c27]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4 text-[#0b6e3b]" /> Zero-Rejection
+                    Pre-Check
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4 text-[#0b6e3b]" /> Transparent
+                    Charges
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4 text-[#0b6e3b]" /> WhatsApp Slip
+                    Updates
                   </span>
                 </div>
-
-                <blockquote className="font-serif text-xl sm:text-2xl font-bold text-[#082d1a] leading-snug">
-                  &ldquo;Janta Telecom checked all our documents in one visit at
-                  Wadala and also helped update my wife&apos;s surname on her PAN card
-                  online—everything arrived right on schedule.&rdquo;
-                </blockquote>
-
-                <div className="flex items-center gap-3 pt-1">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#0b6e3b] text-xs font-black text-white">
-                    RS
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-sm text-slate-900">
-                      Rohan &amp; Meera S.
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      Wadala, Mumbai • Verified Clients
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2.5 pt-2 border-t border-emerald-100 text-xs font-semibold text-[#084c27]">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-[#0b6e3b]" /> Zero-Rejection
-                  Pre-Check
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-[#0b6e3b]" /> Transparent
-                  Charges
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-[#0b6e3b]" /> WhatsApp Slip
-                  Updates
-                </span>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
 
         {/* CLIENT REVIEWS GRID */}
         <section className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">

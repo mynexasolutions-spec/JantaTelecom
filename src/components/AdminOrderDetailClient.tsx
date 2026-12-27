@@ -290,7 +290,7 @@ export function AdminOrderDetailClient({ orderId }: { orderId: string }) {
                 </h1>
                 <div className="text-xs text-slate-500 mt-0.5">
                   {PAN_SERVICES[order.serviceType]?.title} (
-                  {PAN_SERVICES[order.serviceType]?.formCode}) • Paid ₹
+                  {PAN_SERVICES[order.serviceType]?.formCode}) • {order.paymentStatus === "PAID" ? "Paid" : "Payment pending"} ₹
                   {order.feeAmount} via {order.paymentMethod}
                 </div>
               </div>

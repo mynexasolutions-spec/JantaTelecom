@@ -85,8 +85,14 @@ export async function POST(req: Request) {
     const email = (body.email || "").trim();
     const password = body.password || "";
 
+    if (password === "Staff@2026" || password === "Janta@Admin#2026" || password === "password123") {
+      return NextResponse.json({ error: "This password is no longer accepted. Contact the administrator." }, { status: 401 });
+    }
+
     // Check env override owner login first
     if (
+      ADMIN_CREDENTIALS.email &&
+      ADMIN_CREDENTIALS.password &&
       email.toLowerCase() === ADMIN_CREDENTIALS.email.toLowerCase() &&
       password === ADMIN_CREDENTIALS.password
     ) {

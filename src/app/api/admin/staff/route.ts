@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     role?: "OWNER" | "STAFF";
     branchId?: string;
   };
-  if (!body.name?.trim() || !body.email?.trim() || !body.password || body.password.length < 6) {
+  if (!body.name?.trim() || !body.email?.trim() || !body.password || body.password.length < 6 || ["Staff@2026", "Janta@Admin#2026", "password123"].includes(body.password)) {
     return NextResponse.json(
       { error: "Name, email, and password (min 6 chars) are required." },
       { status: 400 }

@@ -1,13 +1,11 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { PAN_SERVICES } from "@/lib/constants";
+import { getPublicCmsService } from "@/lib/cms-catalog";
 import {
   createOrderDocToken,
   getCustomerSession,
-  setCustomerSession,
 } from "@/lib/auth";
 import {
-  createOrGetCustomer,
   createPanOrder,
   generateNextOrderId,
   getOrderEvents,
@@ -42,6 +40,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const authenticatedCustomer = await getCustomerSession();
+    if (!authenticatedCustomer) {
+      return NextResponse.json({ error: "Please sign in or create an account before applying." }, { status: 401 });
+    }
+
     const formData = await req.formData();
 
     const serviceType = String(formData.get("serviceType") || "") as PanServiceType;
@@ -52,7 +55,28 @@ export async function POST(req: Request) {
       );
     }
 
-    const serviceConfig = PAN_SERVICES[serviceType];
+    const panService = await getPublicCmsService("pan-card");
+    const panOption = panService?.defaultSubServices.find(
+      (option) => option.key === serviceType && option.isActive !== false
+    );
+    if (!panOption) {
+      return NextResponse.json(
+        { error: "The selected PAN service is currently unavailable." },
+        { status: 400 }
+      );
+    }
+
+    const baseConfig = PAN_SERVICES[serviceType];
+    const fee = Number.isFinite(panOption.price) ? Math.max(0, panOption.price) : baseConfig.fee;
+    const govtFee = Math.min(baseConfig.govtFee, fee);
+    const serviceConfig = {
+      ...baseConfig,
+      title: panOption.name || baseConfig.title,
+      fee,
+      govtFee,
+      serviceCharge: Math.max(0, fee - govtFee),
+      processingDays: panOption.timeline || baseConfig.processingDays,
+    };
     const applicantCategory = String(
       formData.get("applicantCategory") || "INDIVIDUAL"
     ) as ApplicantCategory;
@@ -72,7 +96,6 @@ export async function POST(req: Request) {
     const city = String(formData.get("city") || "").trim();
     const state = String(formData.get("state") || "").trim();
     const pincode = String(formData.get("pincode") || "").replace(/\D/g, "");
-    const accountPassword = String(formData.get("accountPassword") || "password123");
 
     const existingPanRaw = String(formData.get("existingPanNumber") || "")
       .trim()
@@ -84,10 +107,8 @@ export async function POST(req: Request) {
     const correctedGender = String(formData.get("correctedGender") || "").trim();
     const correctionReason = String(formData.get("correctionReason") || "").trim();
 
-    const paymentMethod = String(formData.get("paymentMethod") || "UPI").trim();
-    const paymentTxnId =
-      String(formData.get("paymentTxnId") || "").trim() ||
-      `PAY-JT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const paymentMethod = "Razorpay";
+    const paymentTxnId = "";
 
     if (
       !fullName ||
@@ -199,28 +220,13 @@ export async function POST(req: Request) {
       await uploadDocument("existingPanDoc", "Existing PAN Card", existingPanFile, savedExistingPan.relativePath, savedExistingPan.originalName);
     }
 
-    const session = await getCustomerSession();
-    const customer = session
-      ? {
-          id: session.customerId,
-          fullName: session.fullName,
-          mobile: session.mobile,
-          email,
-        }
-      : createOrGetCustomer({
-          fullName,
-          mobile,
-          email,
-          password: accountPassword.length >= 6 ? accountPassword : "password123",
-        });
-
-    if (!session) {
-      await setCustomerSession({
-        customerId: customer.id,
-        mobile: customer.mobile,
-        fullName: customer.fullName,
-      });
-    }
+    const session = authenticatedCustomer;
+    const customer = {
+      id: session.customerId,
+      fullName: session.fullName,
+      mobile: session.mobile,
+      email,
+    };
 
     const order = createPanOrder({
       orderId,

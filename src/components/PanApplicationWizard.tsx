@@ -1,5 +1,6 @@
 "use client";
 
+import { RazorpayButton } from "@/components/RazorpayButton";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import {
@@ -44,13 +45,24 @@ const ALL_CORRECTION_FIELDS: CorrectionField[] = [
   "CONTACT",
 ];
 
-export function PanApplicationWizard() {
+export interface PanOptionOverride {
+  key: string;
+  name: string;
+  price: number;
+  timeline: string;
+  description: string;
+  isActive?: boolean;
+}
+
+export function PanApplicationWizard({ options }: { options?: PanOptionOverride[] }) {
   const searchParams = useSearchParams();
+  const availableTypes = ALL_PAN_TYPES.filter((type) =>
+    options === undefined || options.some((option) => option.key === type && option.isActive !== false)
+  );
   const initialTypeParam = (searchParams.get("type") || "NEW_PAN").toUpperCase();
-  const initialService: PanServiceType =
-    initialTypeParam in PAN_SERVICES
-      ? (initialTypeParam as PanServiceType)
-      : "NEW_PAN";
+  const initialService: PanServiceType = availableTypes.includes(initialTypeParam as PanServiceType)
+    ? (initialTypeParam as PanServiceType)
+    : availableTypes[0] || "NEW_PAN";
 
   const [step, setStep] = useState(0);
   const [serviceType, setServiceType] = useState<PanServiceType>(initialService);
@@ -94,8 +106,24 @@ export function PanApplicationWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null);
+  const [paid, setPaid] = useState(false);
 
-  const serviceConfig = PAN_SERVICES[serviceType];
+  const serviceConfig = (() => {
+    const base = PAN_SERVICES[serviceType];
+    const option = options?.find((item) => item.key === serviceType && item.isActive !== false);
+    if (!option) return base;
+    const fee = Number.isFinite(option.price) ? Math.max(0, option.price) : base.fee;
+    const govtFee = Math.min(base.govtFee, fee);
+    return {
+      ...base,
+      title: option.name || base.title,
+      description: option.description || base.description,
+      processingDays: option.timeline || base.processingDays,
+      fee,
+      govtFee,
+      serviceCharge: Math.max(0, fee - govtFee),
+    };
+  })();
 
   function toggleCorrectionField(field: CorrectionField) {
     setCorrectionFields((prev) =>
@@ -259,10 +287,6 @@ export function PanApplicationWizard() {
       if (signatureFile) fd.append("signatureDoc", signatureFile);
       if (existingPanFile) fd.append("existingPanDoc", existingPanFile);
 
-      const txnId = `ONLINE-PAN-${Math.floor(100000 + Math.random() * 900000)}`;
-      fd.append("paymentMethod", "Online Application");
-      fd.append("paymentTxnId", txnId);
-
       const res = await fetch("/api/orders", {
         method: "POST",
         body: fd,
@@ -285,17 +309,30 @@ export function PanApplicationWizard() {
     }
   }
 
+  if (availableTypes.length === 0) {
+    return (
+      <div className="rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-sm sm:p-12">
+        <AlertCircle className="mx-auto h-12 w-12 text-amber-600" aria-hidden="true" />
+        <h2 className="mt-4 text-xl font-black text-slate-900">PAN applications are paused</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-600">
+          No PAN service options are currently available online. Please contact Janta Telecom on WhatsApp for assistance.
+        </p>
+      </div>
+    );
+  }
+
   if (submittedOrderId) {
     return (
       <div className="rounded-3xl border border-emerald-200 bg-white p-8 text-center shadow-sm sm:p-12">
         <CheckCircle2 className="mx-auto h-14 w-14 text-[#0e713c]" aria-hidden="true" />
         <h2 className="mt-5 text-2xl font-black text-slate-900">PAN application submitted</h2>
         <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-600">
-          Your PAN details and documents were uploaded securely. Keep this Order ID for tracking.
+          Your application is saved. Complete payment to begin the review.
         </p>
         <div className="mx-auto mt-5 max-w-sm rounded-2xl bg-emerald-50 px-4 py-3 font-mono text-lg font-black text-[#084c27]">
           {submittedOrderId}
         </div>
+        <div className="mt-6">{paid ? <p className="font-bold text-emerald-700">Payment confirmed.</p> : <RazorpayButton orderId={submittedOrderId} onPaid={() => setPaid(true)} />}</div>
         <a href="/customer" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-[#0e713c] px-6 text-sm font-bold text-white hover:bg-[#08522a]">
           Track application
         </a>
@@ -305,6 +342,7 @@ export function PanApplicationWizard() {
 
   return (
     <div className="w-full space-y-6">
+      <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Please <a className="font-bold underline" href="/customer">sign in or create an account</a> before completing this form.</p>
       {/* Progress Header */}
       <div className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-5 shadow-xs">
         <div className="grid grid-cols-3 gap-2">
@@ -362,8 +400,14 @@ export function PanApplicationWizard() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {ALL_PAN_TYPES.map((type) => {
-                const cfg = PAN_SERVICES[type];
+              {availableTypes.map((type) => {
+                const cfg = (() => {
+                  const base = PAN_SERVICES[type];
+                  const option = options?.find((item) => item.key === type && item.isActive !== false);
+                  if (!option) return base;
+                  const fee = Number.isFinite(option.price) ? Math.max(0, option.price) : base.fee;
+                  return { ...base, title: option.name || base.title, description: option.description || base.description, fee };
+                })();
                 const selected = serviceType === type;
                 return (
                   <button

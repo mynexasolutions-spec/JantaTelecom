@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getRequiredAdmin, isOwner } from "@/lib/admin-access";
 import { getAdminCmsServices } from "@/lib/cms-catalog";
-import { listServiceCatalog } from "@/lib/db";
 import { CMS_CONNECTION_WARNING, CMS_MUTATION_ERROR, logCmsFailure } from "@/lib/supabase/cms";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/config";
 
@@ -19,13 +18,19 @@ export async function GET() {
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({ source: "local", services: listServiceCatalog(true), warning: CMS_CONNECTION_WARNING });
+    return NextResponse.json({
+      source: "unavailable",
+      configured: false,
+      services: [],
+      warning: CMS_CONNECTION_WARNING,
+    });
   }
 
   try {
     const services = await getAdminCmsServices();
     return NextResponse.json({
       source: "supabase",
+      configured: true,
       services: services.map((service) => ({
         ...service,
         service_options: service.defaultSubServices.map((option, index) => ({
@@ -42,7 +47,12 @@ export async function GET() {
     });
   } catch (error) {
     logCmsFailure("services.read", error);
-    return NextResponse.json({ source: "local", services: listServiceCatalog(true), warning: CMS_CONNECTION_WARNING });
+    return NextResponse.json({
+      source: "unavailable",
+      configured: false,
+      services: [],
+      warning: CMS_CONNECTION_WARNING,
+    });
   }
 }
 

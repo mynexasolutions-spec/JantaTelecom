@@ -57,17 +57,26 @@ export interface Customer {
   createdAt: string;
 }
 
-export const APPLICATION_STATUSES = [
+export const PAN_APPLICATION_STATUSES = [
+  "PAID_PENDING_VERIFICATION",
+  "UNDER_VERIFICATION",
+  "SUBMITTED_TO_PROVIDER",
+  "SLIP_READY",
+  "REJECTED_ACTION_REQUIRED",
+];
+
+export const SERVICE_APPLICATION_STATUSES = [
   "PAID_PENDING_VERIFICATION",
   "UNDER_VERIFICATION",
   "PROCESSING",
   "SUBMITTED",
-  "SUBMITTED_TO_PROVIDER",
   "COMPLETED",
-  "SLIP_READY",
   "REJECTED",
-  "REJECTED_ACTION_REQUIRED",
 ];
+
+export const APPLICATION_STATUSES = Array.from(
+  new Set([...PAN_APPLICATION_STATUSES, ...SERVICE_APPLICATION_STATUSES])
+);
 
 export type WorkspaceView = "applications" | "customers" | "leads" | "services" | "banners" | "reviews";
 
@@ -107,6 +116,8 @@ export function Overview({
   metrics,
   applications,
   leadsCount,
+  bannerCount,
+  reviewCount,
   onOpenApplications,
   onNavigate,
   onRefresh,
@@ -114,6 +125,8 @@ export function Overview({
   metrics: { applications: number; pending: number; customers: number; services: number };
   applications: Application[];
   leadsCount: number;
+  bannerCount: number;
+  reviewCount: number;
   onOpenApplications: () => void;
   onNavigate: (view: WorkspaceView) => void;
   onRefresh: () => void;
@@ -123,8 +136,8 @@ export function Overview({
     { view: "customers", label: "Customers", description: "Registered applicants", count: metrics.customers, icon: Users },
     { view: "leads", label: "Leads", description: "Website contact enquiries", count: leadsCount, icon: Inbox },
     { view: "services", label: "Services", description: "Catalog and availability", count: metrics.services, icon: Wrench },
-    { view: "banners", label: "Hero banners", description: "Homepage campaign banners", count: 0, icon: ImageIcon },
-    { view: "reviews", label: "Reviews", description: "Customer feedback", count: 0, icon: Star },
+    { view: "banners", label: "Hero banners", description: "Homepage campaign banners", count: bannerCount, icon: ImageIcon },
+    { view: "reviews", label: "Reviews", description: "Customer feedback", count: reviewCount, icon: Star },
   ];
 
   return (
@@ -366,6 +379,10 @@ export function ApplicationDrawer({
       ]
     : [];
 
+  const statusOptions = application?.kind === "SERVICE"
+    ? SERVICE_APPLICATION_STATUSES
+    : PAN_APPLICATION_STATUSES;
+
   return (
     <Drawer
       open={Boolean(application)}
@@ -394,8 +411,8 @@ export function ApplicationDrawer({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Application status">
               <Select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Application status">
-                {APPLICATION_STATUSES.map((option) => <option key={option} value={option}>{statusLabel(option)}</option>)}
-                {!APPLICATION_STATUSES.includes(status) ? <option value={status}>{statusLabel(status)}</option> : null}
+                {statusOptions.map((option) => <option key={option} value={option}>{statusLabel(option)}</option>)}
+                {!statusOptions.includes(status) ? <option value={status}>{statusLabel(status)}</option> : null}
               </Select>
             </Field>
             <Field label="Admin note" hint="Visible to the internal team only.">
@@ -421,11 +438,39 @@ export function CustomersView({
   customers,
   query,
   onQueryChange,
+  canResetLegacyPassword,
 }: {
   customers: Customer[];
   query: string;
   onQueryChange: (value: string) => void;
+  canResetLegacyPassword: boolean;
 }) {
+  const [resetId, setResetId] = useState<number | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
+  const [resetting, setResetting] = useState(false);
+
+  async function resetLegacyPassword(customerId: number) {
+    setResetting(true);
+    setResetMessage("");
+    try {
+      const response = await fetch("/api/admin/customers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ customerId, password: resetPassword }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Unable to reset the password.");
+      setResetPassword("");
+      setResetId(null);
+      setResetMessage("Password reset. Share it securely with the verified customer.");
+    } catch (error) {
+      setResetMessage(error instanceof Error ? error.message : "Unable to reset the password.");
+    } finally {
+      setResetting(false);
+    }
+  }
+
   const needle = query.trim().toLowerCase();
   const filtered = needle
     ? customers.filter((customer) => [customer.fullName, customer.mobile, customer.email].some((value) => (value || "").toLowerCase().includes(needle)))
@@ -438,6 +483,7 @@ export function CustomersView({
         description="People who have registered or submitted applications through the website."
         actions={<Badge tone="neutral">{customers.length} {customers.length === 1 ? "customer" : "customers"}</Badge>}
       />
+      {resetMessage && <p role="status" className="text-sm text-slate-700">{resetMessage}</p>}
 
       <TableShell>
         <TableToolbar>
@@ -456,6 +502,7 @@ export function CustomersView({
                   <th className={TH_CLASS}>Mobile</th>
                   <th className={TH_CLASS}>Email</th>
                   <th className={TH_CLASS}>Joined</th>
+                  {canResetLegacyPassword && <th className={TH_CLASS}>Account</th>}
                 </tr>
               </thead>
               <tbody>
@@ -470,6 +517,13 @@ export function CustomersView({
                     <td className={TD_CLASS}><a href={"tel:" + customer.mobile} className="font-medium text-[var(--admin-accent)] hover:underline">{customer.mobile}</a></td>
                     <td className={TD_CLASS}><span className="text-xs text-[var(--admin-muted)]">{customer.email || "Not provided"}</span></td>
                     <td className={TD_CLASS + " whitespace-nowrap text-xs text-[var(--admin-muted)]"}>{formatDate(customer.createdAt)}</td>
+                    {canResetLegacyPassword && <td className={TD_CLASS}>
+                      {resetId === customer.id ? <form onSubmit={(event) => { event.preventDefault(); void resetLegacyPassword(customer.id); }} className="space-y-2">
+                        <p className="text-xs">Verify the customer before resetting their legacy password.</p>
+                        <input aria-label="New customer password" type="password" minLength={12} maxLength={128} required value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} className="rounded border border-slate-300 px-2 py-1 text-sm" />
+                        <div className="flex gap-2"><Button type="submit" disabled={resetting}>Reset</Button><Button type="button" variant="secondary" onClick={() => { setResetId(null); setResetPassword(""); setResetMessage(""); }}>Cancel</Button></div>
+                      </form> : <Button type="button" variant="secondary" onClick={() => { setResetId(customer.id); setResetPassword(""); setResetMessage(""); }}>Reset legacy password</Button>}
+                    </td>}
                   </tr>
                 ))}
               </tbody>

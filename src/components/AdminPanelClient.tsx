@@ -299,6 +299,7 @@ export function AdminPanelClient({ admin, initialTab }: { admin: AdminIdentity; 
   const [activeView, setActiveView] = useState<ViewId>(() => parseInitialView(initialTab));
   const [mobileNav, setMobileNav] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [cmsAvailable, setCmsAvailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -368,21 +369,24 @@ export function AdminPanelClient({ admin, initialTab }: { admin: AdminIdentity; 
   const loadData = useCallback(async () => {
     const sequence = ++loadSequence.current;
     setLoading(true);
+    setCmsAvailable(false);
     setError(null);
     setWarning(null);
     const results = await Promise.allSettled([
       requestJson<{ applications: Application[] }>("/api/admin/applications?query=&status=ALL"),
       requestJson<{ customers: Customer[] }>("/api/admin/customers"),
-      requestJson<{ services: ServiceRecord[]; warning?: string }>("/api/admin/services"),
-      requestJson<{ banners: Banner[]; warning?: string }>("/api/admin/banners"),
-      requestJson<{ reviews: ReviewRecord[]; warning?: string }>("/api/admin/reviews"),
-      requestJson<{ pages: SitePageContentBySlug; warning?: string }>("/api/admin/page-content"),
-      requestJson<{ leads: ContactLead[]; warning?: string }>("/api/admin/leads"),
+      requestJson<{ services: ServiceRecord[]; configured?: boolean; warning?: string }>("/api/admin/services"),
+      requestJson<{ banners: Banner[]; configured?: boolean; warning?: string }>("/api/admin/banners"),
+      requestJson<{ reviews: ReviewRecord[]; configured?: boolean; warning?: string }>("/api/admin/reviews"),
+      requestJson<{ pages: SitePageContentBySlug; configured?: boolean; warning?: string }>("/api/admin/page-content"),
+      requestJson<{ leads: ContactLead[]; configured?: boolean; warning?: string }>("/api/admin/leads"),
     ]);
     if (sequence !== loadSequence.current) return;
     const failures: string[] = [];
     const warnings: string[] = [];
     const [appResult, customerResult, serviceResult, bannerResult, reviewResult, pageContentResult, leadsResult] = results;
+    const cmsResults = [serviceResult, bannerResult, reviewResult, pageContentResult, leadsResult];
+    setCmsAvailable(cmsResults.every((result) => result.status === "fulfilled" && result.value.configured === true));
     if (appResult.status === "fulfilled") setApplications(appResult.value.applications);
     else failures.push("applications");
     if (customerResult.status === "fulfilled") setCustomers(customerResult.value.customers);
@@ -628,7 +632,7 @@ export function AdminPanelClient({ admin, initialTab }: { admin: AdminIdentity; 
 
   const metrics = useMemo(() => ({
     applications: applications.length,
-    pending: applications.filter((application) => application.status.includes("PENDING") || application.status === "UNDER_VERIFICATION").length,
+    pending: applications.filter((application) => application.status.includes("PENDING") || application.status === "UNDER_VERIFICATION" || application.status === "PROCESSING").length,
     customers: customers.length,
     services: services.filter((service) => (service.isActive ?? service.is_active) !== false).length,
   }), [applications, customers, services]);
@@ -930,6 +934,8 @@ export function AdminPanelClient({ admin, initialTab }: { admin: AdminIdentity; 
                 metrics={metrics}
                 applications={applications}
                 leadsCount={leads.length}
+                bannerCount={banners.length}
+                reviewCount={reviews.length}
                 onOpenApplications={() => selectView("applications")}
                 onNavigate={(view) => selectView(view)}
                 onRefresh={() => void loadData()}
@@ -948,35 +954,44 @@ export function AdminPanelClient({ admin, initialTab }: { admin: AdminIdentity; 
               />
             ) : null}
 
-            {activeView === "customers" ? <CustomersView customers={customers} query={customerQuery} onQueryChange={setCustomerQuery} /> : null}
+            {activeView === "customers" ? <CustomersView customers={customers} query={customerQuery} onQueryChange={setCustomerQuery} canResetLegacyPassword={owner} /> : null}
             {activeView === "leads" ? <ContactLeadsPanel leads={leads} onUpdate={updateLead} onDelete={deleteLead} /> : null}
 
             {activeView === "services" ? (
-              <ServicesPanel services={services} owner={owner} query={serviceQuery} onQueryChange={setServiceQuery} onSave={saveService} onDelete={deleteService} />
+              <ServicesPanel services={services} owner={owner && cmsAvailable} query={serviceQuery} onQueryChange={setServiceQuery} onSave={saveService} onDelete={deleteService} />
             ) : null}
             {activeView === "subservices" ? (
-              <SubservicesPanel services={services} owner={owner} query={subserviceQuery} onQueryChange={setSubserviceQuery} onSave={saveSubservice} onDelete={deleteSubservice} />
+              <SubservicesPanel services={services} owner={owner && cmsAvailable} query={subserviceQuery} onQueryChange={setSubserviceQuery} onSave={saveSubservice} onDelete={deleteSubservice} />
             ) : null}
             {activeView === "banners" ? (
-              <BannersPanel banners={banners} owner={owner} query={bannerQuery} onQueryChange={setBannerQuery} onSave={saveBanner} onToggle={toggleBanner} onDelete={deleteBanner} />
+              <BannersPanel banners={banners} owner={owner && cmsAvailable} cmsAvailable={cmsAvailable} query={bannerQuery} onQueryChange={setBannerQuery} onSave={saveBanner} onToggle={toggleBanner} onDelete={deleteBanner} />
             ) : null}
             {activeView === "reviews" ? (
-              <ReviewsPanel reviews={reviews} owner={owner} query={reviewQuery} onQueryChange={setReviewQuery} onSave={saveReview} onToggle={toggleReview} onDelete={deleteReview} />
+              <ReviewsPanel reviews={reviews} owner={owner && cmsAvailable} query={reviewQuery} onQueryChange={setReviewQuery} onSave={saveReview} onToggle={toggleReview} onDelete={deleteReview} />
             ) : null}
 
             {pageView ? (
-              <SitePageContentEditor
-                key={pageView.slug}
-                slug={pageView.slug}
-                content={pageContents[pageView.slug]}
-                owner={owner}
-                onSaved={savePageContent}
-                onImageUploaded={() => showSuccessToast("Image uploaded. Save the page to publish it.")}
-                sections={pageView.sections}
-                imagesOnly={pageView.imagesOnly}
-                title={pageView.title}
-                description={pageView.description}
-              />
+              cmsAvailable ? (
+                <SitePageContentEditor
+                  key={pageView.slug}
+                  slug={pageView.slug}
+                  content={pageContents[pageView.slug]}
+                  owner={owner}
+                  onSaved={savePageContent}
+                  onImageUploaded={() => showSuccessToast("Image uploaded. Save the page to publish it.")}
+                  sections={pageView.sections}
+                  imagesOnly={pageView.imagesOnly}
+                  title={pageView.title}
+                  description={pageView.description}
+                />
+              ) : (
+                <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4">
+                  <h1 className="text-xl font-semibold text-[var(--admin-ink)]">{pageView.title}</h1>
+                  <p role="status" className="text-sm leading-6 text-amber-800">
+                    Page content is unavailable until the CMS connection and required migrations are healthy. No saved page values are being displayed.
+                  </p>
+                </section>
+              )
             ) : null}
           </main>
         </div>

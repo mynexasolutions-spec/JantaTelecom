@@ -143,6 +143,13 @@ export const ORDER_STATUS_META: Record<
     badgeClass: string;
   }
 > = {
+  PENDING_PAYMENT: {
+    label: "Payment Pending",
+    shortLabel: "Payment Pending",
+    description: "Complete payment before your application can be reviewed.",
+    stepIndex: -1,
+    badgeClass: "bg-amber-100 text-amber-800 border-amber-200",
+  },
   PAID_PENDING_VERIFICATION: {
     label: "Order Placed & Paid",
     shortLabel: "Paid (Pending Review)",

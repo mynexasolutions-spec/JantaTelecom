@@ -100,20 +100,13 @@ function mapServiceRecord(row: RawServiceRecord, includeInactiveOptions = false)
 
   const fallback = getDigitalModuleBySlug(slug);
   const rawOptions = Array.isArray(row.service_options) ? row.service_options : [];
-  const staticOptions = fallback?.defaultSubServices || [];
   const allDatabaseOptions = rawOptions
     .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0))
-    .map((option, index) => mapServiceOption(option, index));
-  const optionKeys = new Set(allDatabaseOptions.map((option) => option.key));
-  const databaseOptions = includeInactiveOptions
+    .map((option, index) => mapServiceOption(option, index))
+    .filter((option) => option.key !== "DEFAULT");
+  const mergedOptions = includeInactiveOptions
     ? allDatabaseOptions
     : allDatabaseOptions.filter((option) => option.isActive !== false);
-  const mergedOptions = [
-    ...databaseOptions.filter((option) => option.key !== "DEFAULT" || staticOptions.length === 0),
-    ...staticOptions
-      .filter((option) => !optionKeys.has(option.key))
-      .map((option, index) => ({ ...option, isActive: true, displayOrder: index + 1 })),
-  ];
 
   return {
     slug,
@@ -164,10 +157,11 @@ export async function ensureDefaultCmsCatalog(): Promise<void> {
   const supabase = createSupabaseAdminClient();
   const existingResult = await supabase.from("services").select("id, slug");
   if (existingResult.error) throw existingResult.error;
-  const existingSlugs = new Set((existingResult.data || []).map((row) => String(row.slug)));
-  const missingServices = DIGITAL_MODULES
-    .filter((module) => !existingSlugs.has(module.slug))
-    .map((module, index) => ({
+  if ((existingResult.data || []).length > 0) return;
+
+  const insertResult = await supabase
+    .from("services")
+    .insert(DIGITAL_MODULES.map((module, index) => ({
       slug: module.slug,
       title: module.title,
       short_title: module.shortTitle,
@@ -185,60 +179,28 @@ export async function ensureDefaultCmsCatalog(): Promise<void> {
       is_featured: DEFAULT_FEATURED_SLUGS.has(module.slug),
       show_in_directory: true,
       display_order: index + 1,
-    }));
+    })))
+    .select("id, slug");
+  if (insertResult.error) throw insertResult.error;
 
-  if (missingServices.length > 0) {
-    const insertResult = await supabase.from("services").insert(missingServices);
-    if (insertResult.error) throw insertResult.error;
-  }
-
-  const servicesResult = await supabase.from("services").select("id, slug");
-  if (servicesResult.error) throw servicesResult.error;
-  const serviceIds = new Map((servicesResult.data || []).map((row) => [String(row.slug), String(row.id)]));
-  const optionsResult = await supabase.from("service_options").select("id, service_id, option_key, name, description, price, timeline");
-  if (optionsResult.error) throw optionsResult.error;
-
-  for (const serviceModule of DIGITAL_MODULES) {
+  const serviceIds = new Map((insertResult.data || []).map((row) => [String(row.slug), String(row.id)]));
+  const options = DIGITAL_MODULES.flatMap((serviceModule) => {
     const serviceId = serviceIds.get(serviceModule.slug);
-    if (!serviceId) continue;
-    const existingOptions = (optionsResult.data || []).filter((row) => String(row.service_id) === serviceId);
-    const existingKeys = new Set(existingOptions.map((row) => String(row.option_key)));
-    const placeholder = existingOptions.find((row) => String(row.option_key) === "DEFAULT");
-    const firstOption = serviceModule.defaultSubServices[0];
-
-    if (placeholder && firstOption && existingOptions.length === 1) {
-      const updateResult = await supabase
-        .from("service_options")
-        .update({
-          option_key: firstOption.key,
-          name: firstOption.name,
-          description: firstOption.description,
-          price: firstOption.price,
-          timeline: firstOption.timeline,
-          display_order: 1,
-        })
-        .eq("id", placeholder.id);
-      if (updateResult.error) throw updateResult.error;
-      existingKeys.delete("DEFAULT");
-      existingKeys.add(firstOption.key);
-    }
-
-    const missingOptions = serviceModule.defaultSubServices
-      .filter((option) => !existingKeys.has(option.key))
-      .map((option, index) => ({
-        service_id: serviceId,
-        option_key: option.key,
-        name: option.name,
-        description: option.description,
-        price: option.price,
-        timeline: option.timeline,
-        display_order: index + 1,
-        is_active: true,
-      }));
-    if (missingOptions.length > 0) {
-      const insertResult = await supabase.from("service_options").insert(missingOptions);
-      if (insertResult.error) throw insertResult.error;
-    }
+    if (!serviceId) return [];
+    return serviceModule.defaultSubServices.map((option, index) => ({
+      service_id: serviceId,
+      option_key: option.key,
+      name: option.name,
+      description: option.description,
+      price: option.price,
+      timeline: option.timeline,
+      display_order: index + 1,
+      is_active: true,
+    }));
+  });
+  if (options.length > 0) {
+    const optionsResult = await supabase.from("service_options").insert(options);
+    if (optionsResult.error) throw optionsResult.error;
   }
 }
 
@@ -249,21 +211,17 @@ export async function getAdminCmsServices(): Promise<CmsServiceRecord[]> {
 
 export async function getPublicCmsServices(includeHidden = false): Promise<CmsServiceRecord[]> {
   const localCatalog = listServiceCatalog(false);
-  let services: CmsServiceRecord[] = [];
-  try {
-    services = await readSupabaseServices();
-  } catch {
-    services = [];
-  }
-
-  const bySlug = new Map(services.map((service) => [service.slug, service]));
-  for (const serviceModule of DIGITAL_MODULES) {
-    if (!bySlug.has(serviceModule.slug)) {
-      bySlug.set(serviceModule.slug, staticModuleToRecord(serviceModule, localCatalog));
+  let services: CmsServiceRecord[] | null = null;
+  if (isSupabaseConfigured()) {
+    try {
+      services = await readSupabaseServices();
+    } catch {
+      services = null;
     }
   }
 
-  return Array.from(bySlug.values())
+  const source = services ?? DIGITAL_MODULES.map((module) => staticModuleToRecord(module, localCatalog));
+  return source
     .filter((service) => service.isActive && (includeHidden || service.showInDirectory))
     .sort((a, b) => a.displayOrder - b.displayOrder || a.title.localeCompare(b.title));
 }

@@ -190,6 +190,7 @@ export function AdminServiceOrderDetailClient({
   }
 
   function mapToBadge(s: ServiceOrderStatus): OrderStatus {
+    if (s === "PENDING_PAYMENT") return "PENDING_PAYMENT";
     if (s === "COMPLETED") return "SLIP_READY";
     if (s === "PROCESSING" || s === "SUBMITTED") return "SUBMITTED_TO_PROVIDER";
     if (s === "REJECTED") return "REJECTED_ACTION_REQUIRED";
@@ -253,7 +254,7 @@ export function AdminServiceOrderDetailClient({
                 {order.subServiceName} — {order.applicantName}
               </h1>
               <div className="text-xs text-slate-500 mt-0.5">
-                Mobile: +91 {order.mobile} • Email: {order.email} • Paid ₹
+                Mobile: +91 {order.mobile} • Email: {order.email} • {order.paymentStatus === "PAID" ? "Paid" : "Payment pending"} ₹
                 {order.feeAmount} ({order.paymentTxnId})
               </div>
             </div>

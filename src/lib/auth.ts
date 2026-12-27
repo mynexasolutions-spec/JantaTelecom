@@ -17,12 +17,12 @@ function getSecret(): string {
 }
 
 export const ADMIN_CREDENTIALS = {
-  email: process.env.ADMIN_EMAIL || "admin@jantatelecom.in",
-  password: process.env.ADMIN_PASSWORD || "Janta@Admin#2026",
+  email: process.env.ADMIN_EMAIL?.trim() || "",
+  password: process.env.ADMIN_PASSWORD || "",
 };
 
-const CUSTOMER_COOKIE = "jt_customer_session";
-const ADMIN_COOKIE = "jt_admin_session";
+const CUSTOMER_COOKIE = "jt_customer_session_v2";
+const ADMIN_COOKIE = "jt_admin_session_v2";
 
 export interface CustomerSessionPayload {
   customerId: number;
@@ -101,6 +101,7 @@ export async function setCustomerSession(user: {
   const cookieStore = await cookies();
   cookieStore.set(CUSTOMER_COOKIE, token, {
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 7 * 24 * 60 * 60,
@@ -133,6 +134,7 @@ export async function setAdminSession(
   const cookieStore = await cookies();
   cookieStore.set(ADMIN_COOKIE, token, {
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 24 * 60 * 60,

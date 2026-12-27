@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RazorpayButton } from "@/components/RazorpayButton";
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -219,6 +220,7 @@ export function CustomerPortalClient() {
   }
 
   function mapServiceStatus(s: string): OrderStatus {
+    if (s === "PENDING_PAYMENT") return "PENDING_PAYMENT";
     if (s === "COMPLETED") return "SLIP_READY";
     if (s === "PROCESSING" || s === "SUBMITTED") return "SUBMITTED_TO_PROVIDER";
     if (s === "REJECTED") return "REJECTED_ACTION_REQUIRED";
@@ -330,25 +332,6 @@ export function CustomerPortalClient() {
               {submitting ? "Signing In..." : "Sign In to My Account"}
             </button>
 
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs space-y-2">
-              <div className="font-bold text-amber-950">
-                Demo Customer Account (PAN + Nikah Nama QR + Gumasta):
-              </div>
-              <div className="font-mono text-xs text-amber-900">
-                Mobile: 9876543210 | Password: password123
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIdentifier("9876543210");
-                  setPassword("password123");
-                  void handleLogin("9876543210", "password123");
-                }}
-                className="w-full rounded-lg bg-amber-400 px-3 py-1.5 font-extrabold text-[#083d20] hover:bg-amber-300 transition cursor-pointer"
-              >
-                One-Click Demo Customer Login
-              </button>
-            </div>
           </form>
         ) : (
           <form
@@ -549,7 +532,7 @@ export function CustomerPortalClient() {
                         {order.subServiceName} — {order.applicantName}
                       </h3>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        Paid ₹{order.feeAmount} ({order.paymentTxnId}) •{" "}
+                        {order.paymentStatus === "PAID" ? "Paid" : "Payment pending"} ₹{order.feeAmount} {order.paymentTxnId && `(${order.paymentTxnId})`} •{" "}
                         {new Date(order.createdAt).toLocaleString("en-IN", {
                           dateStyle: "medium",
                           timeStyle: "short",
@@ -685,7 +668,7 @@ export function CustomerPortalClient() {
                             dateStyle: "medium",
                             timeStyle: "short",
                           })}{" "}
-                          • Paid ₹{order.feeAmount} ({order.paymentTxnId})
+                          • {order.paymentStatus === "PAID" ? "Paid" : "Payment pending"} ₹{order.feeAmount} {order.paymentTxnId && `(${order.paymentTxnId})`}
                         </div>
                       </div>
                       <StatusBadge status={order.status} />
@@ -846,6 +829,7 @@ export function CustomerPortalClient() {
                   </span>
                 </div>
                 <div className="text-slate-500">Method: {p.method}</div>
+                {p.status !== "PAID" && <RazorpayButton orderId={p.orderId} onPaid={() => void loadOrders()} />}
               </div>
             ))}
           </div>
@@ -878,6 +862,7 @@ export function CustomerPortalClient() {
                       <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-[#084c27]">
                         {p.status}
                       </span>
+                      {p.status !== "PAID" && <RazorpayButton orderId={p.orderId} onPaid={() => void loadOrders()} />}
                     </td>
                   </tr>
                 ))}

@@ -1,5 +1,6 @@
 "use client";
 
+import { RazorpayButton } from "@/components/RazorpayButton";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import {
@@ -63,6 +64,7 @@ export function GenericServiceWizard({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null);
+  const [paid, setPaid] = useState(false);
 
   const selectedSub =
     subServices.find((s) => s.subServiceKey === selectedSubKey) || subServices[0];
@@ -169,12 +171,6 @@ export function GenericServiceWizard({
       fd.append("applicantName", applicantName.trim());
       fd.append("mobile", mobile.replace(/\D/g, ""));
       fd.append("email", email.trim());
-      fd.append("paymentMethod", "Online Application");
-      fd.append(
-        "paymentTxnId",
-        `ONLINE-SVC-${Math.floor(100000 + Math.random() * 900000)}`
-      );
-
       for (const f of mod.formFields) {
         fd.append(`field_${f.key}`, fieldValues[f.key] || "");
       }
@@ -208,11 +204,12 @@ export function GenericServiceWizard({
         <CheckCircle2 className="mx-auto h-14 w-14 text-[#0b6e3b]" aria-hidden="true" />
         <h2 className="mt-5 text-2xl font-black text-slate-900">Application submitted</h2>
         <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-600">
-          Your documents were uploaded securely and your application is now queued for review.
+          Your application is saved. Complete payment to begin the review.
         </p>
         <div className="mx-auto mt-5 max-w-sm rounded-2xl bg-emerald-50 px-4 py-3 font-mono text-lg font-black text-[#084c27]">
           {submittedOrderId}
         </div>
+        <div className="mt-6">{paid ? <p className="font-bold text-emerald-700">Payment confirmed.</p> : <RazorpayButton orderId={submittedOrderId} onPaid={() => setPaid(true)} />}</div>
         <a href="/customer" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-[#0b6e3b] px-6 text-sm font-bold text-white hover:bg-[#08522a]">
           Track application
         </a>
@@ -222,6 +219,7 @@ export function GenericServiceWizard({
 
   return (
     <div className="w-full space-y-6" dir={lang === "ur" ? "rtl" : "ltr"}>
+      <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Please <a className="font-bold underline" href="/customer">sign in or create an account</a> before completing this form.</p>
       {/* Language Switcher + Progress Steps */}
       <div className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

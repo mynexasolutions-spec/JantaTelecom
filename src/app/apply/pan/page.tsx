@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import {
   CheckCircle2,
@@ -15,8 +16,15 @@ import { Footer } from "@/components/Footer";
 import { PanApplicationWizard } from "@/components/PanApplicationWizard";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { JANTA_CONTACT } from "@/lib/constants";
+import { getPublicCmsService } from "@/lib/cms-catalog";
 
-export default function ApplyPanPage() {
+export const dynamic = "force-dynamic";
+
+export default async function ApplyPanPage() {
+  const panService = await getPublicCmsService("pan-card");
+  if (!panService) notFound();
+  const options = panService.defaultSubServices.filter((option) => option.isActive !== false);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#f5faf6] text-[#10291c]">
       <Navbar />
@@ -117,7 +125,7 @@ export default function ApplyPanPage() {
                   </div>
                 }
               >
-                <PanApplicationWizard />
+                <PanApplicationWizard options={options} />
               </Suspense>
             </div>
 

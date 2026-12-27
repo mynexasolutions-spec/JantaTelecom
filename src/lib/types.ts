@@ -8,6 +8,7 @@ export type PanServiceType =
 export type ApplicantCategory = "INDIVIDUAL" | "MINOR" | "COMPANY_TRUST";
 
 export type OrderStatus =
+  | "PENDING_PAYMENT"
   | "PAID_PENDING_VERIFICATION"
   | "UNDER_VERIFICATION"
   | "SUBMITTED_TO_PROVIDER"
@@ -145,6 +146,7 @@ export interface ServiceCatalogEntry {
 }
 
 export type ServiceOrderStatus =
+  | "PENDING_PAYMENT"
   | "PAID_PENDING_VERIFICATION"
   | "UNDER_VERIFICATION"
   | "PROCESSING"

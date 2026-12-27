@@ -47,6 +47,10 @@ export async function POST(req: Request) {
         );
       }
 
+      if (password === "password123") {
+        return NextResponse.json({ error: "This password is no longer accepted. Contact support to recover your account." }, { status: 401 });
+      }
+
       const found = findCustomerByMobileOrEmail(identifier);
       if (!found || !verifyPassword(password, found.passwordHash)) {
         return NextResponse.json(
@@ -78,11 +82,11 @@ export async function POST(req: Request) {
       const email = (body.email || "").trim();
       const password = body.password || "";
 
-      if (!fullName || mobile.length !== 10 || !email || password.length < 6) {
+      if (!fullName || mobile.length !== 10 || !email || password.length < 6 || password === "password123") {
         return NextResponse.json(
           {
             error:
-              "Valid full name, 10-digit mobile number, email, and password (min 6 chars) are required.",
+              "Valid full name, 10-digit mobile number, email, and a unique password (min 6 chars) are required.",
           },
           { status: 400 }
         );
